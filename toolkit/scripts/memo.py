@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Помощь агенту в памятке руководителя: заполнить только СВОИ колонки.
+
+`09-Служебное/Памятки.md` — личный файл руководителя. Скрипт НЕ пересобирает
+таблицу и НЕ трогает чужие колонки: он находит строку агента (по коду в
+скобках, напр. `Майк (may)`) и меняет только три ячейки:
+
+    Номер задачи  ·  Что сделал (агент)  ·  Что делает (агент)
+
+Остальное — форматирование, ширина колонок, записи руководителя — сохраняется.
+
+Примеры:
+  # взял задачу в работу
+  python3 09-Служебное/Скрипты/memo.py --agent may --task 5.65 \\
+    --doing "правлю twig/twig, composer.lock"
+
+  # закончил: краткий отчёт в «Сделал», «Делает» очищается
+  python3 09-Служебное/Скрипты/memo.py --agent may \\
+    --done "twig 3.31.1, audit 0, make ci 23/23"
+
+  # ничего не писать — только показать строку и распознанные колонки
+  python3 09-Служебное/Скрипты/memo.py --agent may --check
+
+Флаги:
+  --file PATH   другая памятка (по умолчанию 09-Служебное/Памятки.md)
+  --dry-run     показать результат, файл не менять
+Коммит не делает.
+"""
+import argparse
+import io
+import os
+import re
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import project as proj  # noqa: E402
+
+P, ARGV = proj.split_argv(sys.argv[1:], os.path.dirname(os.path.abspath(__file__)))
+LOCAL_DOCS = proj.docs_root(__file__)
+CANON = P.docs if P.docs and os.path.isdir(P.docs) else LOCAL_DOCS
+MEMO_FILE = (P.data.get('MEMO_FILE') or '').strip()
+DEFAULT_MEMO = (os.path.join(CANON, MEMO_FILE) if MEMO_FILE
+                else os.path.join(CANON, '09-Служебное/Памятки.md'))
+EMPTY = '-'
+
+
+def split_parts(line):
+    """Разбить строку таблицы по `|`, не трогая экранированные `\\|`."""
+    return re.split(r'(?<!\\)\|', line)
+
+
+def cell_value(part):
+    return part.strip()
+
+
+def norm(text):
+    """Имя для сравнения: без ё, регистра и лишних пробелов."""
+    s = (text or '').replace('ё', 'е').replace('Ё', 'Е')
+    return re.sub(r'\s+', ' ', s).strip().lower()
+
+
+def is_sep(parts):
+    cells = [c.strip() for c in parts if c.strip()]
+    return bool(cells) and all(re.match(r'^:?-+:?$', c) for c in cells)
+
+
+def set_cell(part, value):
+    """Заменить значение ячейки, сохранив ширину колонки и отступы."""
+    value = (value or '').replace('\n', '<br>')
+    if not part.strip():
+        width = len(part)
+        return ' ' + value + ' ' * max(0, width - len(value) - 1)
+    lead = part[:len(part) - len(part.lstrip(' '))]
+    width = len(part)
+    pad = width - len(lead) - len(value)
+    return lead + value + ' ' * (pad if pad > 0 else 1)
+
+
+def columns(header_parts):
+    """Индексы колонок агента: task / done / doing (по заголовкам таблицы)."""
+    idx = {}
+    for i, part in enumerate(header_parts):
+        if i == 0 or not part.strip():
+            continue
+        h = part.strip().lower()
+        if 'задач' in h and 'task' not in idx:
+            idx['task'] = i
+        elif 'сделал' in h and 'руковод' not in h and 'done' not in idx:
+            idx['done'] = i
+        elif (('делает' in h) or ('делаю' in h)) and 'будет' not in h \
+                and 'руковод' not in h and 'doing' not in idx:
+            idx['doing'] = i
+        elif h.strip('| ') in ('код', 'code') or h.startswith('код'):
+            idx['code'] = i
+        elif h.strip('| ') == 'имя' or h.startswith('имя'):
+            idx['name'] = i
+    return idx
+
+
+def find_header(lines):
+    for n, line in enumerate(lines):
+        if not line.strip().startswith('|'):
+            continue
+        parts = split_parts(line)
+        idx = columns(parts)
+        if 'name' in idx and 'task' in idx:
+            return n, parts, idx
+    return None, None, None
+
+
+def row_code(parts, idx):
+    cell = parts[idx['name']] if idx.get('name') and idx['name'] < len(parts) else ''
+    m = re.search(r'\(([A-Za-z][A-Za-z0-9_-]{1,20})\)', cell)
+    if m:
+        return m.group(1).lower()
+    for part in parts:
+        m = re.search(r'\(([A-Za-z][A-Za-z0-9_-]{1,20})\)', part)
+        if m:
+            return m.group(1).lower()
+    return ''
+
+
+def read(path):
+    return io.open(path, encoding='utf-8').read()
+
+
+def write_atomic(path, text):
+    folder = os.path.dirname(path) or '.'
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix='.memo-', suffix='.tmp')
+    with io.open(fd, 'w', encoding='utf-8') as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def find_row(lines, head_n, idx, want, names):
+    rows = []
+    for n in range(head_n + 1, len(lines)):
+        line = lines[n]
+        if not line.strip().startswith('|'):
+            continue
+        parts = split_parts(line)
+        if is_sep(parts):
+            continue
+        rows.append((n, parts))
+    i = idx.get('code')
+    if i is not None:
+        for n, parts in rows:
+            if i < len(parts) and cell_value(parts[i]).lower() == want:
+                return n, parts
+    for n, parts in rows:
+        if row_code(parts, idx) == want:
+            return n, parts
+    i = idx.get('name')
+    if i is not None and names:
+        for n, parts in rows:
+            name = norm(re.sub(r'\([^)]*\)', '', cell_value(parts[i]))) if i < len(parts) else ''
+            if name and name in names:
+                return n, parts
+    return None, None
+
+
+def add_code(a):
+    lines = read(a.file).split('\n')
+    head_n, head_parts, idx = find_header(lines)
+    if head_n is None:
+        raise SystemExit('не нашёл таблицу в %s' % a.file)
+    if 'code' in idx:
+        print('Колонка «Код» уже есть (столбец %d) — ничего не меняю.' % idx['code'])
+        return 0
+    overrides = {}
+    for item in (a.codes or '').split(','):
+        if '=' in item:
+            k, v = item.split('=', 1)
+            overrides[norm(k)] = v.strip().lower()
+    name_i = idx.get('name')
+    out, filled, empty = [], [], []
+    for n, line in enumerate(lines):
+        if n < head_n or not line.strip().startswith('|'):
+            out.append(line)
+            continue
+        parts = split_parts(line)
+        if n == head_n:
+            parts.insert(-1, ' Код ')
+            out.append('|'.join(parts))
+            continue
+        if is_sep(parts):
+            parts.insert(-1, ' :---: ')
+            out.append('|'.join(parts))
+            continue
+        name, code = '', ''
+        if name_i is not None and name_i < len(parts):
+            raw = cell_value(parts[name_i])
+            name = re.sub(r'\([^)]*\)', '', raw).strip()
+            m = re.search(r'\(([A-Za-z][A-Za-z0-9_-]{1,20})\)', raw)
+            if m:
+                code = m.group(1).lower()
+        code = overrides.get(norm(name), code)
+        if not code:
+            for x in P.agents:
+                if norm(x['short']) == norm(name):
+                    code = x['code']
+                    break
+        parts.insert(-1, ' %s ' % (code or '-'))
+        if code:
+            filled.append('%s=%s' % (name or '?', code))
+        else:
+            empty.append(name or '?')
+        out.append('|'.join(parts))
+    write_atomic(a.file, '\n'.join(out))
+    print('OK: колонка «Код» добавлена в %s' % a.file)
+    print('  коды: %s' % (', '.join(filled) if filled else '—'))
+    if empty:
+        print('  без кода (впиши руками): %s' % ', '.join(empty))
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Колонки агента в памятке руководителя')
+    ap.add_argument('--agent', help='код агента (may, apr, jan, …)')
+    ap.add_argument('--name', help='имя агента в таблице (если код другой)')
+    ap.add_argument('--task', help='номер задачи, над которой работаешь')
+    ap.add_argument('--doing', help='что делаешь сейчас (одна строка)')
+    ap.add_argument('--done', help='краткий отчёт о шаге; «Делает» очищается')
+    ap.add_argument('--file', default=DEFAULT_MEMO, help='путь к памятке')
+    ap.add_argument('--check', action='store_true', help='только показать строку')
+    ap.add_argument('--dry-run', action='store_true', help='показать результат, не писать')
+    ap.add_argument('--add-code', action='store_true', help='разово добавить колонку «Код»')
+    ap.add_argument('--codes', help='для --add-code: «Янус=asst,Дуся=dus»')
+    a = ap.parse_args(ARGV)
+
+    if not os.path.exists(a.file):
+        raise SystemExit('нет файла: %s' % a.file)
+    if a.add_code:
+        return add_code(a)
+    if not a.agent:
+        raise SystemExit('нужен --agent')
+
+    lines = read(a.file).split('\n')
+    head_n, head_parts, idx = find_header(lines)
+    if head_n is None:
+        raise SystemExit('не нашёл таблицу с колонками «Имя» и «Номер задачи» в %s' % a.file)
+
+    want = a.agent.lower()
+    names = set()
+    if a.name:
+        names.add(norm(a.name))
+    agent = P.agent_by_code(want)
+    if agent and agent.get('short'):
+        names.add(norm(agent['short']))
+
+    row_n, parts = find_row(lines, head_n, idx, want, names)
+    if row_n is None:
+        rows, i = [], idx.get('name')
+        for n in range(head_n + 1, len(lines)):
+            line = lines[n]
+            if not line.strip().startswith('|'):
+                continue
+            p = split_parts(line)
+            if is_sep(p) or i is None or i >= len(p):
+                continue
+            if cell_value(p[i]):
+                rows.append(cell_value(p[i]))
+        raise SystemExit('в памятке нет строки агента %s. Строки:\n  %s\n'
+                         'Можно указать --name «Имя» или код из скобок.' % (
+                             a.agent, '\n  '.join(rows[:25])))
+
+    if a.check:
+        print('Файл:   %s' % a.file)
+        print('Строка: %d' % (row_n + 1))
+        for key in ('task', 'done', 'doing'):
+            i = idx.get(key)
+            print('  %-6s колонка %s: %s' % (
+                key, i, cell_value(parts[i]) if i is not None and i < len(parts) else '— нет колонки —'))
+        return 0
+
+    if not (a.task or a.doing or a.done):
+        raise SystemExit('нечего писать: укажи --task, --doing и/или --done')
+
+    changes = []
+    if a.task is not None and 'task' in idx:
+        parts[idx['task']] = set_cell(parts[idx['task']], a.task)
+        changes.append('задача = %s' % a.task)
+    if a.doing is not None and 'doing' in idx:
+        parts[idx['doing']] = set_cell(parts[idx['doing']], a.doing)
+        changes.append('делает = %s' % a.doing)
+    if a.done is not None and 'done' in idx:
+        parts[idx['done']] = set_cell(parts[idx['done']], a.done)
+        changes.append('сделал = %s' % a.done)
+        if 'doing' in idx:
+            parts[idx['doing']] = set_cell(parts[idx['doing']], EMPTY)
+            changes.append('делает очищено')
+
+    new_line = '|'.join(parts)
+    if new_line == lines[row_n]:
+        print('Без изменений: строка %s уже такая' % a.agent)
+        return 0
+    if a.dry_run:
+        print('Строка %d станет:' % (row_n + 1))
+        print(new_line)
+        return 0
+    lines[row_n] = new_line
+    write_atomic(a.file, '\n'.join(lines))
+    print('OK %s: %s' % (a.agent, '; '.join(changes)))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
