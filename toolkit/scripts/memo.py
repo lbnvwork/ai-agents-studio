@@ -28,6 +28,7 @@
 Коммит не делает.
 """
 import argparse
+import fcntl
 import io
 import os
 import re
@@ -231,6 +232,17 @@ def main():
     ap.add_argument('--codes', help='для --add-code: «Янус=asst,Дуся=dus»')
     a = ap.parse_args(ARGV)
 
+    # Два агента могут писать одновременно: read-modify-write под общим lock.
+    lock = open(os.path.join(tempfile.gettempdir(), 'ibs-memo.lock'), 'w')
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        return _run(a)
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+
+
+def _run(a):
     if not os.path.exists(a.file):
         raise SystemExit('нет файла: %s' % a.file)
     if a.add_code:
