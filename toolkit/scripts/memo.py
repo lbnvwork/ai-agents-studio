@@ -88,8 +88,13 @@ def is_sep(parts):
 
 
 def set_cell(part, value):
-    """Заменить значение ячейки, сохранив ширину колонки и отступы."""
-    value = (value or '').replace('\n', '<br>')
+    """Заменить значение ячейки, сохранив ширину колонки и отступы.
+
+    `|` внутри значения обязан экранироваться как `\\\\|` — иначе таблица
+    рвётся на лишние колонки (инцидент Э́йпа, 14.12.2026). Ширина не урезается ниже
+    исходной ячейки, чтобы не ломать выравнивание Obsidian.
+    """
+    value = (value or '').replace('\\n', '<br>').replace('|', '\\|')
     if not part.strip():
         width = len(part)
         return ' ' + value + ' ' * max(0, width - len(value) - 1)
@@ -324,6 +329,11 @@ def _run(a):
         raise SystemExit('нечего писать: укажи --task, --doing, --will и/или --done')
 
     changes = []
+    # Строка может быть короче заголовка (миграция, ручная правка в Obsidian):
+    # допадём пустыми ячейками, чтобы индексы совпадали с заголовком.
+    width = len(head_parts)
+    if len(parts) < width:
+        parts += [' - '] * (width - len(parts))
     if a.task is not None and 'task' in idx:
         parts[idx['task']] = set_cell(parts[idx['task']], a.task)
         changes.append('задача = %s' % a.task)
@@ -341,6 +351,13 @@ def _run(a):
             changes.append('делает очищено')
 
     new_line = '|'.join(parts)
+    # Самопроверка: после записи строка обязана разбираться в ту же ширину,
+    # что и заголовок, а код агента — остаться в своей колонке. Иначе файл не трогаем.
+    check_parts = split_parts(new_line)
+    if len(check_parts) != width or (idx.get('code') is not None and idx['code'] < len(check_parts)
+                                     and parts[idx['code']] != check_parts[idx['code']]):
+        raise SystemExit('ОТКАЗ записи: строка развалилась (%d/%d колонок). Файл не изменён.' % (
+            len(check_parts), width))
     if new_line == lines[row_n]:
         print('Без изменений: строка %s уже такая' % a.agent)
         return 0
