@@ -209,7 +209,7 @@ render() {
     "{{PROJECT}}=$PROJECT" "{{PROJECT_TITLE}}=${PROJECT_TITLE:-}"
     "{{AGENTS_ROOT}}=$AGENTS_ROOT" "{{AGENT_PREFIX}}=${AGENT_PREFIX:-}"
     "{{CODE_REPO}}=${CODE_REPO:-}" "{{CODE_REPO_URL}}=${CODE_REPO_URL:-}" "{{CODE_BRANCH}}=${CODE_BRANCH:-}"
-    "{{DOCS_REPO}}=${DOCS_REPO:-}" "{{DOCS_REPO_URL}}=${DOCS_REPO_URL:-}" "{{DOCS_BRANCH}}=${DOCS_BRANCH:-}"
+    "{{DOCS_REPO}}=${DOCS_REPO:-}" "{{DOCS_REPO_URL}}=${DOCS_REPO_URL:-}" "{{DOCS_BRANCH}}=${DOCS_BRANCH:-}" "{{DOCS_DIR}}=${DOCS_DIR:-}"
     "{{PM_DIR}}=${PM_DIR:-}" "{{DOCKER_PREFIX}}=${DOCKER_PREFIX:-}" "{{DOCKER_PM}}=${DOCKER_PM:-}"
     "{{DOCKER_DEV}}=${DOCKER_DEV:-}" "{{DOCKER_PROD}}=${DOCKER_PROD:-}" "{{PROD_DATA_DIR}}=${PROD_DATA_DIR:-}"
     "{{PORT_DEV_APP}}=${PORT_DEV_APP:-}" "{{PORT_DEV_DB}}=${PORT_DEV_DB:-}" "{{PORT_DEV_WEB}}=${PORT_DEV_WEB:-}"
@@ -305,10 +305,41 @@ for pair in $AGENTS; do
   echo "  OK $dir ($code · дорожка $lane)"
 done
 
-# --- toolkit: PM-скрипты в docs каждого клона --------------------------------
+# --- toolkit: PM-скрипты в canonical docs ------------------------------------
 # Скрипты живут в ядре (toolkit/), в проект уезжают копиями (как правила), рядом —
 # конфиг `.agents` с путём к ядру и именем профиля (локальный, в git не нужен).
+# Если профиль задаёт DOCS_DIR — docs один физический (вариант 1, IBS): toolkit
+# раскладывается один раз в <AGENTS_ROOT>/<DOCS_DIR>/09-Служебное/Скрипты, а клоны
+# кода смотрят туда через symlink docs -> ../<DOCS_DIR>. Иначе — старая схема:
+# копия в docs каждого клона.
 echo "== Toolkit (скрипты PM в docs проекта) =="
+if [ -n "${DOCS_DIR:-}" ]; then
+  canon_docs="$AGENTS_DIR/$DOCS_DIR"
+  # В режиме --check canonical docs может ещё не существовать до переезда — не падаем.
+  if [ ! -d "$canon_docs/09-Служебное" ]; then
+    echo "  SKIP canonical docs ($canon_docs): нет каталога 09-Служебное"
+  else
+    scripts_dir="$canon_docs/09-Служебное/Скрипты"
+    if [ "$CHECK" = 0 ]; then mkdir -p "$scripts_dir"; fi
+    for f in "$ROOT/toolkit/project.py" "$ROOT"/toolkit/scripts/*.py; do
+      base="$(basename "$f")"; skip=0
+      for c in "${CORE_ONLY_SCRIPTS[@]}"; do [ "$base" = "$c" ] && skip=1; done
+      [ "$skip" = 1 ] && continue
+      ensure_file "$(cat "$f")" "$scripts_dir/$base"
+    done
+    for c in "${CORE_ONLY_SCRIPTS[@]}"; do
+      p="$scripts_dir/$c"
+      [ -f "$p" ] || continue
+      if [ "$CHECK" = 1 ]; then echo "  ДРЕЙФ (лишний core-only скрипт): $p"; DRIFT=$((DRIFT+1)); fi
+      if [ "$CHECK" = 0 ] && [ "$DRY" = 0 ]; then rm -f "$p"; fi
+    done
+    ensure_file "CORE=$ROOT
+PROJECT=$PROJECT${LAYER:+
+LAYER=$PROFILE_DIR}" "$scripts_dir/.agents"
+    ensure_lines "$canon_docs/.gitignore" ".agents" "__pycache__/"
+    echo "  OK canonical $DOCS_DIR (toolkit: $(( $(ls "$ROOT"/toolkit/scripts/*.py | wc -l) - ${#CORE_ONLY_SCRIPTS[@]} )) скриптов + project.py; core-only: ${CORE_ONLY_SCRIPTS[*]})"
+  fi
+else
 for pair in $AGENTS; do
   dir="${pair%%:*}"; rest="${pair#*:}"; code="${rest%%:*}"; lane="${rest#*:}"
   d="$AGENTS_DIR/$dir"
@@ -335,6 +366,7 @@ LAYER=$PROFILE_DIR}" "$scripts_dir/.agents"
   ensure_lines "$d/docs/.gitignore" ".agents" "__pycache__/"
   echo "  OK $dir (toolkit: $(( $(ls "$ROOT"/toolkit/scripts/*.py | wc -l) - ${#CORE_ONLY_SCRIPTS[@]} )) скриптов + project.py; core-only: ${CORE_ONLY_SCRIPTS[*]})"
 done
+fi
 
 if [ "$CHECK" = 1 ]; then
   if [ "$DRIFT" = 0 ]; then echo "Дрейфа нет."; else echo "Дрейф: $DRIFT файл(ов)/ссылок. Обнови: ./setup.sh --project $PROJECT"; exit 1; fi

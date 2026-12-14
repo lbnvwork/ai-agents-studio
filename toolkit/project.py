@@ -198,7 +198,7 @@ class Project(object):
                 self.archive_periods[k.strip()] = v.strip()
         self.docker = {k: data.get('DOCKER_' + k.upper(), '') for k in ('prefix', 'pm', 'dev', 'prod')}
         self.prod_data_dir = data.get('PROD_DATA_DIR', '')
-        self.repos = {k: data.get(k, '') for k in ('CODE_REPO', 'DOCS_REPO', 'PM_DIR')}
+        self.repos = {k: data.get(k, '') for k in ('CODE_REPO', 'DOCS_REPO', 'PM_DIR', 'DOCS_DIR')}
         self.owner_code = data.get('OWNER_CODE', '') or 'owner'
         self.owner_title = data.get('OWNER_TITLE', '') or 'Руководитель'
         self.min_plan_sprint = _first_int(data.get('MIN_PLAN_SPRINT'), 5)
@@ -293,6 +293,10 @@ class Project(object):
 
     @property
     def docs(self):
+        # Вариант 1 (IBS): один физический {{DOCS_REPO}} в DOCS_DIR; клоны кода смотрят в него через symlink docs.
+        docs_dir = self.repos.get('DOCS_DIR', '')
+        if docs_dir:
+            return os.path.join(self.root, docs_dir)
         return os.path.join(self.root, self.repos.get('PM_DIR', ''), 'docs')
 
     def lane_caps(self):

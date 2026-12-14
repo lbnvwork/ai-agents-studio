@@ -37,8 +37,8 @@ def memo_path():
     canon = os.path.join(CANON, '09-Служебное/Памятки.md')
     if os.path.exists(canon):
         return canon
-    for alt in ('/home/max/work/lazurit/projects/ibs/ibs-pm-jan/docs/09-Служебное/Памятки.md',
-                '/home/max/work/lazurit/projects/ibs/ibs-docs/09-Служебное/Памятки.md'):
+    for alt in ('/home/max/work/lazurit/projects/ibs/ibs-docs/09-Служебное/Памятки.md',
+                '/home/max/work/lazurit/projects/ibs/ibs-pm-jan/docs/09-Служебное/Памятки.md'):
         if os.path.exists(alt):
             return alt
     return canon
