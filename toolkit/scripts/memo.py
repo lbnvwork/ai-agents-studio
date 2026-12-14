@@ -357,19 +357,18 @@ def _run(a):
     if a.task is not None and 'task' in idx:
         parts[idx['task']] = set_cell(parts[idx['task']], a.task)
         changes.append('задача = %s' % a.task)
-    if a.doing is not None and 'doing' in idx:
-        parts[idx['doing']] = set_cell(parts[idx['doing']], a.doing)
-        changes.append('делает = %s' % a.doing)
-    if a.will is not None and 'will' in idx:
-        parts[idx['will']] = set_cell(parts[idx['will']], a.will)
-        changes.append('будет делать = %s' % a.will)
     if a.done is not None and 'done' in idx:
         parts[idx['done']] = set_cell(parts[idx['done']], a.done)
         changes.append('сделал = %s' % a.done)
         if 'doing' in idx:
             parts[idx['doing']] = set_cell(parts[idx['doing']], EMPTY)
             changes.append('делает очищено')
-
+    if a.doing is not None and 'doing' in idx:
+        parts[idx['doing']] = set_cell(parts[idx['doing']], a.doing)
+        changes.append('делает = %s' % a.doing)
+    if a.will is not None and 'will' in idx:
+        parts[idx['will']] = set_cell(parts[idx['will']], a.will)
+        changes.append('будет делать = %s' % a.will)
     new_line = '|'.join(parts)
     # Самопроверка: после записи строка обязана разбираться в ту же ширину,
     # что и заголовок, а код агента — остаться в своей колонке. Иначе файл не трогаем.
