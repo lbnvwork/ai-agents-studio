@@ -43,8 +43,27 @@ P, ARGV = proj.split_argv(sys.argv[1:], os.path.dirname(os.path.abspath(__file__
 LOCAL_DOCS = proj.docs_root(__file__)
 CANON = P.docs if P.docs and os.path.isdir(P.docs) else LOCAL_DOCS
 MEMO_FILE = (P.data.get('MEMO_FILE') or '').strip()
-DEFAULT_MEMO = (os.path.join(CANON, MEMO_FILE) if MEMO_FILE
-                else os.path.join(CANON, '09-Служебное/Памятки.md'))
+
+
+def memo_path():
+    """Путь к памятке руководителя. Единая для всех проектов — в IBS-доках.
+
+    Если в профиле не указан MEMO_FILE — искать каноничный файл IBS,
+    иначе каждая дорожка правит свою копию (и плодит файлы, как Дуся).
+    """
+    if MEMO_FILE:
+        return MEMO_FILE if os.path.isabs(MEMO_FILE) else os.path.join(CANON, MEMO_FILE)
+    canon = os.path.join(CANON, '09-Служебное/Памятки.md')
+    if os.path.exists(canon):
+        return canon
+    for alt in ('/home/max/work/lazurit/projects/ibs/ibs-pm-jan/docs/09-Служебное/Памятки.md',
+                '/home/max/work/lazurit/projects/ibs/ibs-docs/09-Служебное/Памятки.md'):
+        if os.path.exists(alt):
+            return alt
+    return canon
+
+
+DEFAULT_MEMO = memo_path()
 EMPTY = '-'
 
 
