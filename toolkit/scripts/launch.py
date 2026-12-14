@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Готовые промты запуска агентов — по строкам памятки руководителя.
+
+Читает `09-Служебное/Памятки.md` (или `MEMO_FILE` из профиля / `--file`) и печатает
+для каждого агента блок, который копируется в чат агента: синхронизация, задача,
+как вести свои колонки через `memo.py`.
+
+  launch.py                 # только строки, где есть задача или поручение
+  launch.py --all           # все строки агентов
+  launch.py --agent may     # один агент
+Ничего не пишет. Коммит не делает.
+"""
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import project as proj  # noqa: E402
+import memo as memo_mod  # noqa: E402
+
+P, ARGV = proj.split_argv(sys.argv[1:], os.path.dirname(os.path.abspath(__file__)))
+LOCAL_DOCS = proj.docs_root(__file__)
+CANON = P.docs if P.docs and os.path.isdir(P.docs) else LOCAL_DOCS
+MEMO_FILE = (P.data.get('MEMO_FILE') or '').strip()
+DEFAULT_MEMO = (os.path.join(CANON, MEMO_FILE) if MEMO_FILE
+                else os.path.join(CANON, '09-Служебное/Памятки.md'))
+EMPTY = ('-', '—', '')
+
+
+def pick(header, needles, exclude=()):
+    """Индекс колонки по кускам заголовка (без учёта регистра)."""
+    for i, part in enumerate(header):
+        h = part.strip().lower()
+        if not h:
+            continue
+        if all(n in h for n in needles) and not any(e in h for e in exclude):
+            return i
+    return None
+
+
+def rows(path):
+    """[(code, name, task, doing, will, next)] из таблицы памятки."""
+    lines = memo_mod.read(path).split('\n')
+    head_n, header, _ = memo_mod.find_header(lines)
+    if head_n is None:
+        raise SystemExit('не нашёл таблицу в %s' % path)
+    i_code = pick(header, ('код',))
+    i_name = pick(header, ('имя',))
+    i_task = pick(header, ('задач',))
+    i_doing = pick(header, ('делает',), exclude=('будет', 'руковод'))
+    i_will = pick(header, ('будет', 'делать'))
+    i_next = pick(header, ('дальше',))
+
+    def cell(parts, i):
+        return memo_mod.cell_value(parts[i]) if i is not None and i < len(parts) else ''
+
+    out = []
+    for line in lines[head_n + 1:]:
+        if not line.strip().startswith('|'):
+            continue
+        parts = memo_mod.split_parts(line)
+        if memo_mod.is_sep(parts):
+            continue
+        name_cell = cell(parts, i_name)
+        code = cell(parts, i_code).lower()
+        if not code:
+            m = memo_mod.re.search(r'\(([A-Za-z][A-Za-z0-9_-]{1,20})\)', name_cell)
+            code = m.group(1).lower() if m else ''
+        if not code:
+            continue
+        name = memo_mod.re.sub(r'\([^)]*\)', '', name_cell).strip() or code
+        out.append((code, name, cell(parts, i_task), cell(parts, i_doing),
+                    cell(parts, i_will), cell(parts, i_next)))
+    return out
+
+def prompt(code, name, task, doing, will, next_, all_):
+    """Текст промта для чата агента."""
+    task = '' if task in EMPTY else task
+    doing = '' if doing in EMPTY else doing
+    instruction = next_ if next_ not in EMPTY else (will if will not in EMPTY else '')
+    if not task and not instruction and not all_:
+        return None
+    tell = task if task else 'уточни задачу у РП'
+    out = [
+        'Синхронизируйся (скилл sync-env): правила, доска, памятка — должны быть свежими.',
+        '',
+        'Ты %s (%s).' % (name, code),
+    ]
+    if task:
+        out.append('Задача: %s — %s' % (task, instruction or 'см. постановку в статье'))
+    else:
+        out.append('Поручение: %s' % (instruction or 'уточни у РП'))
+    if doing:
+        out.append('Сейчас в памятке у тебя: %s' % doing)
+    out += [
+        '',
+        'Свои колонки в памятке руководителя веди через memo.py:',
+        '  python3 09-Служебное/Скрипты/memo.py --agent %s --task %s --doing "что делаешь"' % (code, tell),
+        '  python3 09-Служебное/Скрипты/memo.py --agent %s --done "краткий отчёт"' % code,
+        'Статусы задачи — handoff.py. Правила — .clinerules (12-handoff.md).',
+    ]
+    return '\n'.join(out)
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Промты запуска агентов по памятке руководителя')
+    ap.add_argument('--agent', help='только один агент (код из колонки «Код»)')
+    ap.add_argument('--file', default=DEFAULT_MEMO, help='путь к памятке')
+    ap.add_argument('--all', action='store_true', help='включая строки без задачи и поручения')
+    a = ap.parse_args(ARGV)
+
+    if not os.path.exists(a.file):
+        raise SystemExit('нет файла: %s' % a.file)
+
+    found = rows(a.file)
+    if a.agent:
+        found = [r for r in found if r[0] == a.agent.lower()]
+        if not found:
+            raise SystemExit('нет строки агента %s в %s' % (a.agent, a.file))
+
+    printed = 0
+    for code, name, task, doing, will, next_ in found:
+        text = prompt(code, name, task, doing, will, next_, a.all)
+        if not text:
+            continue
+        printed += 1
+        print('--- %s (%s) ---' % (name, code))
+        print(text)
+        print()
+    if not printed:
+        print('Нет строк с задачей или поручением. '
+              'Проверь колонки «Номер задачи», «Что будет делать», «Что дальше».')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
+
