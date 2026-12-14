@@ -167,13 +167,23 @@ def find_row(lines, head_n, idx, want, names):
         if is_sep(parts):
             continue
         rows.append((n, parts))
+    alias = {'lazurit': 'asst', 'sysadm': 'dus', 'dec': 'des'}
+    want_c = alias.get(want, want)
     i = idx.get('code')
     if i is not None:
         for n, parts in rows:
-            if i < len(parts) and cell_value(parts[i]).lower() == want:
+            # код в своей колонке ИЛИ последней непустой (строки разной ширины)
+            cells = [cell_value(c).lower() for c in parts]
+            cand = [cells[i]] if i < len(cells) else []
+            last = [c for c in cells if c]
+            if last:
+                cand.append(last[-1])
+            if any(alias.get(c, c) == want_c for c in cand):
                 return n, parts
+    # Код может стоять не в той колонке (строки разной ширины после миграции):
+    # опознаём по коду в скобках и по имени, без зависимости от позиции.
     for n, parts in rows:
-        if row_code(parts, idx) == want:
+        if alias.get(row_code(parts, idx), row_code(parts, idx)) == want_c:
             return n, parts
     i = idx.get('name')
     if i is not None and names:
