@@ -68,8 +68,26 @@ EMPTY = '-'
 
 
 def split_parts(line):
-    """Разбить строку таблицы по `|`, не трогая экранированные `\\|`."""
-    return re.split(r'(?<!\\)\|', line)
+    """Разбить строку таблицы по `|`, не трогая экранированные `\\|`.
+
+    Сканирование посимвольно: `\\|` — не разделитель и не пара `\\\\` + разделитель,
+    поэтому вставка значения с экранированным пайпом не двигает соседние колонки.
+    """
+    parts, buf, i = [], '', 0
+    while i < len(line):
+        ch = line[i]
+        if ch == '\\' and i + 1 < len(line) and line[i + 1] == '|':
+            buf += '\\|'
+            i += 2
+            continue
+        if ch == '|':
+            parts.append(buf)
+            buf = ''
+        else:
+            buf += ch
+        i += 1
+    parts.append(buf)
+    return parts
 
 
 def cell_value(part):
@@ -94,7 +112,7 @@ def set_cell(part, value):
     рвётся на лишние колонки (инцидент Э́йпа, 14.12.2026). Ширина не урезается ниже
     исходной ячейки, чтобы не ломать выравнивание Obsidian.
     """
-    value = (value or '').replace('\\n', '<br>').replace('|', '\\|')
+    value = value.replace('\\', '\\\\').replace('|', '\\|').replace('\n', '<br>')
     if not part.strip():
         width = len(part)
         return ' ' + value + ' ' * max(0, width - len(value) - 1)
@@ -328,12 +346,14 @@ def _run(a):
     if not (a.task or a.doing or a.will or a.done):
         raise SystemExit('нечего писать: укажи --task, --doing, --will и/или --done')
 
-    changes = []
-    # Строка может быть короче заголовка (миграция, ручная правка в Obsidian):
-    # допадём пустыми ячейками, чтобы индексы совпадали с заголовком.
+    # Нельзя паддить короткую строку в конец: индексы уедут, код окажется не в своей колонке.
+    # Короткая строка — отказ с диагностикой, таблицу правит человек (обычно Obsidian).
     width = len(head_parts)
-    if len(parts) < width:
-        parts += [' - '] * (width - len(parts))
+    if len(parts) != width:
+        raise SystemExit('ОТКАЗ записи: строка агента уже развалилась '
+                         '(%d/%d колонок). Почини таблицу руками (добавь недостающие |), файл не изменён.' % (
+                             len(parts), width))
+    changes = []
     if a.task is not None and 'task' in idx:
         parts[idx['task']] = set_cell(parts[idx['task']], a.task)
         changes.append('задача = %s' % a.task)
@@ -353,11 +373,18 @@ def _run(a):
     new_line = '|'.join(parts)
     # Самопроверка: после записи строка обязана разбираться в ту же ширину,
     # что и заголовок, а код агента — остаться в своей колонке. Иначе файл не трогаем.
+    code_before = cell_value(parts[idx['code']]) if idx.get('code') is not None else ''
+    name_before = cell_value(parts[idx['name']]) if idx.get('name') is not None else ''
     check_parts = split_parts(new_line)
-    if len(check_parts) != width or (idx.get('code') is not None and idx['code'] < len(check_parts)
-                                     and parts[idx['code']] != check_parts[idx['code']]):
+    if len(check_parts) != width:
         raise SystemExit('ОТКАЗ записи: строка развалилась (%d/%d колонок). Файл не изменён.' % (
             len(check_parts), width))
+    code_after = cell_value(check_parts[idx['code']]) if idx.get('code') is not None and idx['code'] < len(check_parts) else ''
+    name_after = cell_value(check_parts[idx['name']]) if idx.get('name') is not None and idx['name'] < len(check_parts) else ''
+    if code_before != code_after:
+        raise SystemExit('ОТКАЗ записи: код агента сдвинулся из своей колонки. Файл не изменён.')
+    if name_before != name_after:
+        raise SystemExit('ОТКАЗ записи: имя агента сдвинулось из своей колонки. Файл не изменён.')
     if new_line == lines[row_n]:
         print('Без изменений: строка %s уже такая' % a.agent)
         return 0
