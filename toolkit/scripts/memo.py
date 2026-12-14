@@ -13,7 +13,7 @@
 Примеры:
   # взял задачу в работу
   python3 09-Служебное/Скрипты/memo.py --agent may --task 5.65 \\
-    --doing "правлю twig/twig, composer.lock"
+    --doing "правлю twig/twig, composer.lock" --will "прогон make ci"
 
   # закончил: краткий отчёт в «Сделал», «Делает» очищается
   python3 09-Служебное/Скрипты/memo.py --agent may \\
@@ -91,6 +91,8 @@ def columns(header_parts):
             idx['task'] = i
         elif 'сделал' in h and 'руковод' not in h and 'done' not in idx:
             idx['done'] = i
+        elif 'будет' in h and 'делать' in h and 'руковод' not in h and 'will' not in idx:
+            idx['will'] = i
         elif (('делает' in h) or ('делаю' in h)) and 'будет' not in h \
                 and 'руковод' not in h and 'doing' not in idx:
             idx['doing'] = i
@@ -224,6 +226,7 @@ def main():
     ap.add_argument('--name', help='имя агента в таблице (если код другой)')
     ap.add_argument('--task', help='номер задачи, над которой работаешь')
     ap.add_argument('--doing', help='что делаешь сейчас (одна строка)')
+    ap.add_argument('--will', help='что будешь делать дальше (следующий шаг)')
     ap.add_argument('--done', help='краткий отчёт о шаге; «Делает» очищается')
     ap.add_argument('--file', default=DEFAULT_MEMO, help='путь к памятке')
     ap.add_argument('--check', action='store_true', help='только показать строку')
@@ -282,14 +285,14 @@ def _run(a):
     if a.check:
         print('Файл:   %s' % a.file)
         print('Строка: %d' % (row_n + 1))
-        for key in ('task', 'done', 'doing'):
+        for key in ('task', 'done', 'doing', 'will'):
             i = idx.get(key)
             print('  %-6s колонка %s: %s' % (
                 key, i, cell_value(parts[i]) if i is not None and i < len(parts) else '— нет колонки —'))
         return 0
 
-    if not (a.task or a.doing or a.done):
-        raise SystemExit('нечего писать: укажи --task, --doing и/или --done')
+    if not (a.task or a.doing or a.will or a.done):
+        raise SystemExit('нечего писать: укажи --task, --doing, --will и/или --done')
 
     changes = []
     if a.task is not None and 'task' in idx:
@@ -298,6 +301,9 @@ def _run(a):
     if a.doing is not None and 'doing' in idx:
         parts[idx['doing']] = set_cell(parts[idx['doing']], a.doing)
         changes.append('делает = %s' % a.doing)
+    if a.will is not None and 'will' in idx:
+        parts[idx['will']] = set_cell(parts[idx['will']], a.will)
+        changes.append('будет делать = %s' % a.will)
     if a.done is not None and 'done' in idx:
         parts[idx['done']] = set_cell(parts[idx['done']], a.done)
         changes.append('сделал = %s' % a.done)
