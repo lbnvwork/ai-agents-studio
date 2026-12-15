@@ -27,21 +27,20 @@ MEMO_FILE = (P.data.get('MEMO_FILE') or '').strip()
 
 
 def memo_path():
-    """Путь к памятке руководителя. Единая для всех проектов — в IBS-доках.
+    """Путь к памятке руководителя. Единая для всех проектов — лежит выше
+    (`lazurit/docs/Памятки.md`), на старом месте в IBS-доках — симлинк на неё.
 
-    Если в профиле не указан MEMO_FILE — искать каноничный файл IBS,
+    Если в профиле не указан MEMO_FILE — искать каноничный файл наверху,
     иначе каждая дорожка правит свою копию (и плодит файлы, как Дуся).
     """
     if MEMO_FILE:
-        return MEMO_FILE if os.path.isabs(MEMO_FILE) else os.path.join(CANON, MEMO_FILE)
-    canon = os.path.join(CANON, '09-Служебное/Памятки.md')
-    if os.path.exists(canon):
-        return canon
-    for alt in ('/home/max/work/lazurit/projects/ibs/ibs-docs/09-Служебное/Памятки.md',
+        return os.path.realpath(MEMO_FILE) if os.path.isabs(MEMO_FILE) else os.path.join(CANON, MEMO_FILE)
+    for alt in ('/home/max/work/lazurit/docs/Памятки.md',
+                '/home/max/work/lazurit/projects/ibs/ibs-docs/09-Служебное/Памятки.md',
                 '/home/max/work/lazurit/projects/ibs/ibs-pm-jan/docs/09-Служебное/Памятки.md'):
         if os.path.exists(alt):
-            return alt
-    return canon
+            return os.path.realpath(alt)
+    return os.path.join(CANON, '09-Служебное/Памятки.md')
 
 
 DEFAULT_MEMO = memo_path()
