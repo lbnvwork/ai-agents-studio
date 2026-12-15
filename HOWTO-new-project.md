@@ -1,24 +1,31 @@
 # Как поднять новый проект на ядре (за час)
 
-Пошаговый рецепт. Проверено на двух проектах (ibs, MedDrive). Все команды — с подстановкой своих значений.
+Пошаговый рецепт. Проверено на трёх проектах (ibs, MedDrive, iterum). Все команды — с подстановкой своих значений.
 
 ## 0. Что где живёт
 
+> **Канон с 2026-12-15 (решение руководителя) — вариант IBS.** Профиль проекта живёт в ядре
+> (`profiles/<project>/project.env`, локально, в git не коммитится), доки — единый физический
+> репозиторий внутри проекта (`projects/<project>/<project>-docs`, ключ `DOCS_DIR`), воркспейсы —
+> в `projects/<project>/`. MedDrive-вариант (`<project>-agents` отдельным репо + `--layer` +
+> вложенные `{api, app, docs}` у каждого агента) — исторический, для новых проектов не использовать:
+> именно его смешение с IBS-вариантом породило гибридную раскладку iterum (см. §11, грабля 12).
+
 | Слой | Что это | Видимость |
 |---|---|---|
-| **Ядро** `ai-agents-studio` | правила, роли, скиллы, toolkit, шаблоны, `setup.sh` | public |
-| **Проектный слой** `<project>-agents` | `project.env`, свои скиллы/карточки, шаблоны задач | private |
-| **Доки** `<project>-docs` | Obsidian-хранилище: план, статьи, регламенты, витрины | private |
-| **Код** `<project>-api`, `<project>-app` | репозитории треков | public |
-| **Клоны агентов** `~/…/<project>/<дорожка>-<код>` | воркспейс: `{api, app, docs}` + `.clinerules`, `.cline` | локально |
+| **Ядро** `ai-agents-studio` | правила, роли, скиллы, toolkit, шаблоны, `setup.sh`, профили `profiles/<project>/` | public |
+| **Доки** `<project>-docs` | единый физрепозиторий в `projects/<project>/`: план, статьи, регламенты, витрины; `DOCS_DIR=<project>-docs` | private |
+| **Код** `<project>` (или `<project>-api`, `<project>-app`) | репозитории треков | private |
+| **Клоны агентов** `projects/<project>/<project>-<дорожка>-<код>` | воркспейс: корень = клон кода (только агентам, которым нужен код) + `docs -> ../<project>-docs` (симлинк) + `.clinerules`, `.cline`; агенту без кода — только `docs` + конфиг | локально |
 
-**Правило:** правила и toolkit правятся **только в ядре** (или в слое), клоны — сгенерированные копии.
+**Правило:** правила и toolkit правятся **только в ядре**, клоны — сгенерированные копии. Профиль и переопределения контента (`roles/`, `skills/`) — локально в `profiles/<project>/` (gitignore ядра); шаблон задачи `templates/task_stub.md` коммитится (как у IBS).
 
 ## 1. Репозитории и защита веток
 
 ```bash
 for r in <project>-api <project>-app; do gh repo create lbnvwork/$r --public  --description "…"; done
-for r in <project>-docs <project>-agents; do gh repo create lbnvwork/$r --private --description "…"; done
+gh repo create lbnvwork/<project>-docs --private --description "…"
+# <project>-agents отдельным репозиторием НЕ создаём (канон IBS, §0): профиль — в ядре.
 ```
 
 После первого коммита в код — `develop` ветка по умолчанию и защита:
@@ -35,15 +42,15 @@ JSON
 
 `contexts` — имя джобы CI (`Backend (PHP 8.3)` / `Build (JDK 21)`). `restrictions: null` обязателен, иначе API вернёт 422.
 
-## 2. Профиль слоя (`<project>-agents/project.env`)
+## 2. Профиль проекта (`profiles/<project>/project.env` в ядре)
 
 Копируй `profiles/_template/project.env.dist` и заполни обязательное:
 
 - **Идентификация:** `PROJECT`, `PROJECT_TITLE`, `PROJECT_KIND` (`web` / `mobile` / `api+mobile`).
-- **Клоны:** `AGENTS_ROOT` (абсолютный путь к корню клонов) **или** `AGENTS_SUBDIR` (путь от каталога ядра, напр. `projects/<проект>` — тогда переезд папки не требует правок), `AGENT_PREFIX` (если каталоги вида `<дорожка>-<код>`, ставь `*-` — тогда слой `agents/` не попадёт в glob'ы скиллов), `AGENTS="dir:код:дорожка …"`.
-- **Дорожки:** `LANES="дорожка:ёмкость:название …"` (порядок = порядок в витринах).
+- **Клоны:** `AGENTS_ROOT` (абсолютный путь к корню клонов) **или** `AGENTS_SUBDIR` (путь от каталога ядра, напр. `projects/<проект>` — тогда переезд папки не требует правок), `AGENT_PREFIX=<project>-` (каталоги вида `<project>-<дорожка>-<код>`), `AGENTS="dir:код:дорожка …"`.
+- **Дорожки:** `LANES="дорожка:ёмкость:название …"` (порядок = порядок в витринах). **Новая дорожка обязана** иметь `LANE_SKILLS_<ДОРОЖКА>` и `CAP_<ДОРОЖКА>`: дефолтов ядра для неё нет, без них агент получит только глобальные скиллы (грабля 12).
 - **Агенты:** `AGENT_TITLE_<КОД>`, `AGENT_SHORT_<КОД>`, `AGENT_DOES_<КОД>`, `AGENT_STEM_<КОД>`, `PORT_<СТЕМ>_{APP,DB,WEB}`.
-- **Репозитории:** `CODE_REPO` / `CODE_REPO_URL` (основной), `APP_REPO` / `APP_REPO_URL` (если треков два), `DOCS_REPO*`, `PM_DIR`.
+- **Репозитории:** `CODE_REPO` / `CODE_REPO_URL` (основной), `APP_REPO` / `APP_REPO_URL` (если треков два), `DOCS_REPO*`, `DOCS_DIR=<project>-docs` (единый физрепозиторий внутри проекта, вариант 1), `PM_DIR`.
 - **Docker:** `DOCKER_PREFIX`, `DOCKER_PM`, `DOCKER_DEV`, `DOCKER_PROD`, `DOCKER_PRODDATA`, `PROD_DATA_DIR`.
 - **План:** `CUR_SPRINT`, `SPRINT_FROM`, `SPRINT_TO`, `MIN_PLAN_SPRINT`, `ARCHIVE_TO`, `SPRINT_DAYS`, `CAP_*`, `DEADLINE_D1/D2` (+ `*_NOTE`), `STAGES`, `HOURS_PER_DAY`, `ARCH_PERIOD`.
 - **Процесс:** `AWAITING` (словарь: `значение:owner|lane:ref|agent:ref|none`), `OWNER_CODE/OWNER_TITLE`, `TASK_LANE` (тип задачи → дорожка).
@@ -58,30 +65,37 @@ for p in $(seq 8101 8116) $(seq 5532 5549); do ss -ltn "sport = :$p" | grep -q L
 
 ## 3. Клоны агентов и локальные `.env`
 
+Единый физрепозиторий доков клонируется один раз в `projects/<project>/<project>-docs`; каждый воркспейс смотрит в него симлинком. Код-клон нужен только агентам, работающим с кодом (РП/лид/дев/тестер/DevOps) — корень их воркспейса и есть клон кода; агенту без кода (аналитик, гейм-дизайнер) — только каталог + симлинк `docs` + конфиг агента.
+
 ```bash
-cd ~/work/<путь>/<project>
-for d in pm-jan analyst-feb lead-apr dev-may dev-jun tester-mar devops-jul; do
-  mkdir -p $d && git clone git@github.com:<org>/<project>-api.git $d/api
-  git clone git@github.com:<org>/<project>-app.git $d/app           # если есть второй трек
-  git clone git@github.com:<org>/<project>-docs.git $d/docs
+cd ~/work/lazurit/projects/<project>
+git clone git@github.com:<org>/<project>-docs.git <project>-docs
+# агенты С кодом (корень воркспейса = клон кода):
+for d in <project>-pm-jan <project>-lead-apr <project>-dev-may <project>-tester-mar <project>-devops-jul; do
+  git clone git@github.com:<org>/<project>.git $d && git -C $d checkout develop
+  ln -s ../<project>-docs $d/docs
+  echo '/docs' >> $d/.git/info/exclude   # симлинк docs не коммитится в код
 done
-git clone git@github.com:<org>/<project>-agents.git agents
+# агенты БЕЗ кода:
+for d in <project>-analyst-feb <project>-design-gds; do
+  mkdir -p $d && ln -s ../<project>-docs $d/docs
+done
 ```
 
-В `<клон>/api/.env` (локально, gitignored): `APP_PORT`, `DB_PORT`, `POSTGRES_*`, `APP_SECRET`,
+В `<клон>/.env` (локально, gitignored): `APP_PORT`, `DB_PORT`, `POSTGRES_*`, `APP_SECRET`,
 `COMPOSE_PROJECT_NAME=<prefix>_<стем>` — свой проект и порты у каждого агента.
 
 ## 4. Развёртывание правил и toolkit
 
 ```bash
 cd <ядро>
-./setup.sh --layer <путь>/<project>/agents            # развернуть
-./setup.sh --layer <путь>/<project>/agents --check    # дрейф = 0
+./setup.sh --project <project>            # развернуть
+./setup.sh --project <project> --check    # дрейф = 0 (отдельным вызовом, грабля 1)
 ```
 
-Что делает: раскладывает `.clinerules/`, `.cline/skills/`, конфиг `.agents` (`CORE`, `PROJECT`, `LAYER`)
-и toolkit-скрипты в `docs/09-Служебное/Скрипты/` **каждого** клона. Глобальные скиллы — симлинки в ядро,
-поэтому **плейсхолдеров в них быть не должно** (иначе агенты увидят сырое `{{…}}`).
+Что делает: раскладывает `.clinerules/`, `.cline/skills/`, конфиг `.agents` (`CORE`, `PROJECT`)
+и toolkit-скрипты один раз в канонический `<project>-docs/09-Служебное/Скрипты/` (ключ `DOCS_DIR`).
+Глобальные скиллы — симлинки в ядро, поэтому **плейсхолдеров в них быть не должно** (иначе агенты увидят сырое `{{…}}`).
 
 ## 5. Доки-скелет
 
@@ -141,16 +155,16 @@ MEMORY_FILE=<путь>/<project>/<клон>/.cline/context.md bash <ядро>/ho
 ## 10. Чек-лист «готово»
 
 - [ ] репозитории созданы, `develop` защищена, PR-шаблон на месте
-- [ ] профиль слоя заполнен, порты свободны, `0` не «съеден»
-- [ ] 7 клонов = `{api, app, docs}` + `.clinerules` + `.cline`, ветки верные
-- [ ] `setup.sh --layer … --check` → дрейф 0
+- [ ] профиль в ядре заполнен (`CANON` IBS), порты свободны, `0` не «съеден»; новая дорожка → `LANE_SKILLS_*` + `CAP_*`
+- [ ] воркспейсы в `projects/<project>/`: с кодом — корень=клон кода + `docs`-симлинк, без кода — только `docs`-симлинк; единый физрепозиторий `<project>-docs` внутри проекта
+- [ ] `setup.sh --project <project> --check` → дрейф 0
 - [ ] витрины собираются (`sprint_plan --write`), дашборд заполняет все AUTO
 - [ ] `check_meta` / `sprint_plan --check` / `check_comments` — без нарушений
 - [ ] `make ci` и `./gradlew build` зелёные, `/health` отвечает
 - [ ] контуры dev/приёмка/prod-data поднимаются и изолированы
 - [ ] `.cline/context.md` + строка хука у каждого агента
 - [ ] «Старт РП», Спринт-00, промт ПМ — на месте
-- [ ] `templates/task_stub.md` в слое соответствует стеку
+- [ ] `templates/task_stub.md` в профиле соответствует стеку
 - [ ] всё запушено: `git status` чистый во всех репозиториях
 
 ## 11. Типовые грабли (из практики)
@@ -165,6 +179,8 @@ MEMORY_FILE=<путь>/<project>/<клон>/.cline/context.md bash <ядро>/ho
 8. **Клоны отстают от remote:** после пуша в репозиторий кода/доков обнови все 7 клонов, иначе у агентов нет новых файлов (`Makefile`, override, инструкции).
 9. **Перенос задачи = новый код** целевого спринта + `carried_from` (см. регламент «План и данные»).
 10. **Хардкоды в скриптах всплывают на новом проекте:** если витрина «не видит» данные (например спринт 0), проверь, что диапазоны/пороги берутся из профиля, а не из констант.
+11. **Смешение вариантов раскладки:** IBS-канон (профиль в ядре + единый `DOCS_DIR` внутри проекта) смешали с MedDrive (`<project>-agents` отдельным репо + `--layer` + `DOCS_DIR=../<project>-doc` наружу) — получился гибрид: доки снаружи проекта, профиль невидим из `agents/profiles/`, код-клон у всех подряд. Канон один — §0; при переезде не оставляй каталогов-сестёр рядом с проектом.
+12. **Новая дорожка без скиллов:** дефолтов ядра для неё нет (`CORE_LANE_SKILLS` в `setup.sh` дорожку не знает) — агент получит только глобальные. Обязательно: `LANE_SKILLS_<ДОРОЖКА>` + `CAP_<ДОРОЖКА>` + карточка роли в `profiles/<project>/roles/<код>.md` (или `agents/roles/<код>/00-role.md` в ядре).
 
 ## 12. Приложение
 
