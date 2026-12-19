@@ -164,10 +164,13 @@ agent_stem() {
   echo "${!var:-$code}"
 }
 
-# Контент скилла: проектный слой / профиль (по агенту → по дорожке → по проекту) → ядро
+# Контент скилла: проектный слой / профиль (по агенту → по дорожке → по проекту) → ядро.
+# Агент ищется и по полному коду (ibs-may), и по короткому имени (may).
 pick_skill() {
-  local name="$1" code="$2" lane="$3" p
+  local name="$1" code="$2" lane="$3" p short
+  short="$(short_code "$code")"
   for p in "$PROFILE_DIR/skills/$name.$code.md" \
+           "$PROFILE_DIR/skills/$name.$short.md" \
            "$PROFILE_DIR/skills/$name.$lane.md" \
            "$PROFILE_DIR/skills/$name.md" \
            "$ROOT/skills/$name/SKILL.md"; do
@@ -176,10 +179,20 @@ pick_skill() {
   return 1
 }
 
-# Карточка агента: проектный слой / профиль → ядро
+# Короткое имя из уникального кода: ibs-jan -> jan, studio-nov -> nov (карточки ролей в ядре)
+short_code() { echo "$1" | sed 's/^[a-z]*-//'; }
+
+# Карточка агента: проектный слой / профиль → ядро.
+# Коды с префиксом проекта (ibs-jan, iterum-may, studio-nov): сначала полный код,
+# затем короткое имя роли в ядре (roles/jan/...) и в профиле (roles/jan.md).
 pick_role() {
-  local code="$1" p="$PROFILE_DIR/roles/$code.md"
-  if [ -f "$p" ]; then echo "$p"; else echo "$ROOT/roles/$code/00-role.md"; fi
+  local code="$1" short p
+  short="$(short_code "$code")"
+  for p in "$PROFILE_DIR/roles/$code.md" "$PROFILE_DIR/roles/$short.md" \
+           "$ROOT/roles/$code/00-role.md" "$ROOT/roles/$short/00-role.md"; do
+    if [ -f "$p" ]; then echo "$p"; return 0; fi
+  done
+  echo "$ROOT/roles/$short/00-role.md"
 }
 
 # Рендер: значения профиля + ролевые/агентские подстановки
@@ -215,6 +228,7 @@ render() {
     "{{PORT_DEV_APP}}=${PORT_DEV_APP:-}" "{{PORT_DEV_DB}}=${PORT_DEV_DB:-}" "{{PORT_DEV_WEB}}=${PORT_DEV_WEB:-}"
     "{{PORT_PROD_APP}}=${PORT_PROD_APP:-}" "{{PORT_PROD_DB}}=${PORT_PROD_DB:-}"
     "{{PORT_PROD_WEB}}=${PORT_PROD_WEB:-}" "{{PROD_DB_PORT}}=${PROD_DB_PORT:-}"
+    "{{MEMO_SECTION}}=${MEMO_SECTION:-}" "{{SCRIPTS_DIR}}=${SCRIPTS_DIR:-}" "{{MEMO_FILE}}=${MEMO_FILE:-}"
     "{{CUR_SPRINT}}=${CUR_SPRINT:-}" "{{SPRINT_FROM}}=${SPRINT_FROM:-}" "{{SPRINT_TO}}=${SPRINT_TO:-}"
     "{{DEADLINE_D1}}=${DEADLINE_D1:-}" "{{DEADLINE_D2}}=${DEADLINE_D2:-}"
     "{{SPRINT_DAYS}}=${SPRINT_DAYS:-}" "{{CAP_DEV}}=${CAP_DEV:-}" "{{CAP_LEAD}}=${CAP_LEAD:-}"
@@ -313,13 +327,16 @@ done
 # кода смотрят туда через symlink docs -> ../<DOCS_DIR>. Иначе — старая схема:
 # копия в docs каждого клона.
 echo "== Toolkit (скрипты PM в docs проекта) =="
+# Каталог скриптов задаёт профиль (SCRIPTS_DIR): IBS/студия — 09-Служебное/Скрипты,
+# Iterum — Служебное/Скрипты. Дефолт — оба исторических варианта.
+SCRIPTS_REL="${SCRIPTS_DIR:-09-Служебное/Скрипты}"
 if [ -n "${DOCS_DIR:-}" ]; then
   canon_docs="$AGENTS_DIR/$DOCS_DIR"
   # В режиме --check canonical docs может ещё не существовать до переезда — не падаем.
-  if [ ! -d "$canon_docs/09-Служебное" ]; then
-    echo "  SKIP canonical docs ($canon_docs): нет каталога 09-Служебное"
+  if [ ! -d "$canon_docs" ]; then
+    echo "  SKIP canonical docs ($canon_docs): нет каталога"
   else
-    scripts_dir="$canon_docs/09-Служебное/Скрипты"
+    scripts_dir="$canon_docs/$SCRIPTS_REL"
     if [ "$CHECK" = 0 ]; then mkdir -p "$scripts_dir"; fi
     for f in "$ROOT/toolkit/project.py" "$ROOT"/toolkit/scripts/*.py; do
       base="$(basename "$f")"; skip=0
@@ -344,8 +361,8 @@ for pair in $AGENTS; do
   dir="${pair%%:*}"; rest="${pair#*:}"; code="${rest%%:*}"; lane="${rest#*:}"
   d="$AGENTS_DIR/$dir"
   [ -n "$ONLY" ] && [ "$dir" != "$ONLY" ] && continue
-  if [ ! -d "$d/docs/09-Служебное" ]; then echo "  SKIP $dir (нет docs)"; continue; fi
-  scripts_dir="$d/docs/09-Служебное/Скрипты"
+  if [ ! -d "$d/docs/$SCRIPTS_REL" ] && [ ! -d "$d/docs" ]; then echo "  SKIP $dir (нет docs)"; continue; fi
+  scripts_dir="$d/docs/$SCRIPTS_REL"
   if [ "$CHECK" = 0 ]; then mkdir -p "$scripts_dir"; fi
   for f in "$ROOT/toolkit/project.py" "$ROOT"/toolkit/scripts/*.py; do
     base="$(basename "$f")"; skip=0

@@ -2,13 +2,15 @@
 # -*- coding: utf-8 -*-
 """Готовые промты запуска агентов — по строкам памятки руководителя.
 
-Читает `09-Служебное/Памятки.md` (или `MEMO_FILE` из профиля / `--file`) и печатает
-для каждого агента блок, который копируется в чат агента: синхронизация, задача,
-как вести свои колонки через `memo.py`.
+Читает общую Памятку руководителя (`MEMO_FILE` профиля / `--file`): таблицы
+`## IBS` / `## Iterum` / `## Студия и Янус`. По умолчанию — только СВОЯ секция
+профиля (`MEMO_SECTION`: ibs|iterum|studio), `--all-sections` — все проекты.
+Печатает для каждого агента блок, который копируется в чат агента: синхронизация,
+задача, как вести свои колонки через `memo.py`.
 
   launch.py                 # только строки, где есть задача или поручение
   launch.py --all           # все строки агентов
-  launch.py --agent may     # один агент
+  launch.py --agent ibs-may     # один агент (уникальный код с префиксом проекта)
 Ничего не пишет. Коммит не делает.
 """
 import argparse
@@ -58,42 +60,46 @@ def pick(header, needles, exclude=()):
     return None
 
 
-def rows(path):
-    """[(code, name, task, doing, will, next)] из таблицы памятки."""
+def rows(path, section=None):
+    """[(code, name, task, doing, will, next)] из таблиц памятки (своя секция)."""
     lines = memo_mod.read(path).split('\n')
-    head_n, header, _ = memo_mod.find_header(lines)
-    if head_n is None:
-        raise SystemExit('не нашёл таблицу в %s' % path)
-    i_code = pick(header, ('код',))
-    i_name = pick(header, ('имя',))
-    i_task = pick(header, ('задач',))
-    i_doing = pick(header, ('делает',), exclude=('будет', 'руковод'))
-    i_will = pick(header, ('будет', 'делать'))
-    i_next = pick(header, ('дальше',))
+    heads = memo_mod.find_headers(lines, section)
+    if not heads:
+        raise SystemExit('не нашёл таблицу в %s (секция %s)' % (path, section or 'любая'))
 
     def cell(parts, i):
         return memo_mod.cell_value(parts[i]) if i is not None and i < len(parts) else ''
 
     out = []
-    for line in lines[head_n + 1:]:
-        if not line.strip().startswith('|'):
-            continue
-        parts = memo_mod.split_parts(line)
-        if memo_mod.is_sep(parts):
-            continue
-        name_cell = cell(parts, i_name)
-        code = cell(parts, i_code).lower()
-        if not code:
-            m = memo_mod.re.search(r'\(([A-Za-z][A-Za-z0-9_-]{1,20})\)', name_cell)
-            code = m.group(1).lower() if m else ''
-        if not code:
-            continue
-        name = memo_mod.re.sub(r'\([^)]*\)', '', name_cell).strip() or code
-        out.append((code, name, cell(parts, i_task), cell(parts, i_doing),
-                    cell(parts, i_will), cell(parts, i_next)))
+    for head_n, header, _idx, _sec in heads:
+        i_code = pick(header, ('код',))
+        i_name = pick(header, ('имя',))
+        i_task = pick(header, ('задач',))
+        i_doing = pick(header, ('делает',), exclude=('будет', 'руковод'))
+        i_will = pick(header, ('будет', 'делать'))
+        i_next = pick(header, ('дальше',))
+        for n, parts in memo_mod._table_rows(lines, head_n):
+            name_cell = cell(parts, i_name)
+            code = cell(parts, i_code).lower()
+            if not code:
+                m = memo_mod.re.search(r'\(([A-Za-z][A-Za-z0-9_-]{1,20})\)', name_cell)
+                code = m.group(1).lower() if m else ''
+            if not code:
+                continue
+            name = memo_mod.re.sub(r'\([^)]*\)', '', name_cell).strip() or code
+            out.append((code, name, cell(parts, i_task), cell(parts, i_doing),
+                        cell(parts, i_will), cell(parts, i_next)))
     return out
 
-def prompt(code, name, task, doing, will, next_, all_):
+def section_label(code):
+    """Секция по префиксу кода: ibs-* / iterum-* / studio-*."""
+    for pref, label in (('ibs-', 'IBS'), ('iterum-', 'Iterum'), ('studio-', 'Студия и Янус')):
+        if code.startswith(pref):
+            return label
+    return 'своя секция'
+
+
+def prompt(code, name, task, doing, will, next_, all_, scripts_dir='09-Служебное/Скрипты'):
     """Текст промта для чата агента."""
     task = '' if task in EMPTY else task
     doing = '' if doing in EMPTY else doing
@@ -114,9 +120,9 @@ def prompt(code, name, task, doing, will, next_, all_):
         out.append('Сейчас в памятке у тебя: %s' % doing)
     out += [
         '',
-        'Свои колонки в памятке руководителя веди через memo.py:',
-        '  python3 09-Служебное/Скрипты/memo.py --agent %s --task %s --doing "что делаешь"' % (code, tell),
-        '  python3 09-Служебное/Скрипты/memo.py --agent %s --done "краткий отчёт"' % code,
+        'Свои колонки в памятке руководителя (%s) веди через memo.py:' % section_label(code),
+        '  python3 %s/memo.py --agent %s --task %s --doing "что делаешь"' % (scripts_dir, code, tell),
+        '  python3 %s/memo.py --agent %s --done "краткий отчёт"' % (scripts_dir, code),
         'Статусы задачи — handoff.py. Правила — .clinerules (12-handoff.md).',
     ]
     return '\n'.join(out)
@@ -124,15 +130,19 @@ def prompt(code, name, task, doing, will, next_, all_):
 
 def main():
     ap = argparse.ArgumentParser(description='Промты запуска агентов по памятке руководителя')
-    ap.add_argument('--agent', help='только один агент (код из колонки «Код»)')
+    ap.add_argument('--agent', help='только один агент (уникальный код из колонки «Код»)')
     ap.add_argument('--file', default=DEFAULT_MEMO, help='путь к памятке')
     ap.add_argument('--all', action='store_true', help='включая строки без задачи и поручения')
+    ap.add_argument('--section', default=(P.memo_section or None), help='секция Памятки (по умолчанию MEMO_SECTION профиля)')
+    ap.add_argument('--all-sections', action='store_true', help='все секции (IBS + Iterum + Студия)')
     a = ap.parse_args(ARGV)
 
     if not os.path.exists(a.file):
         raise SystemExit('нет файла: %s' % a.file)
 
-    found = rows(a.file)
+    section = None if a.all_sections else a.section
+    found = rows(a.file, section)
+    scripts_dir = P.scripts_dir or '09-Служебное/Скрипты'
     if a.agent:
         found = [r for r in found if r[0] == a.agent.lower()]
         if not found:
@@ -140,7 +150,7 @@ def main():
 
     printed = 0
     for code, name, task, doing, will, next_ in found:
-        text = prompt(code, name, task, doing, will, next_, a.all)
+        text = prompt(code, name, task, doing, will, next_, a.all, scripts_dir)
         if not text:
             continue
         printed += 1

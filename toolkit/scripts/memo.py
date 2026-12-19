@@ -2,9 +2,13 @@
 # -*- coding: utf-8 -*-
 """Помощь агенту в памятке руководителя: заполнить только СВОИ колонки.
 
-`09-Служебное/Памятки.md` — личный файл руководителя. Скрипт НЕ пересобирает
-таблицу и НЕ трогает чужие колонки: он находит строку агента (по коду в
-скобках, напр. `Майк (may)`) и меняет только три ячейки:
+Памятка руководителя — ОДИН общий файл на студию (`MEMO_FILE` профиля, обычно
+`/home/max/work/lazurit/docs/Памятки.md`): внутри таблицы по проектам
+`## IBS` / `## Iterum` / `## Студия и Янус`. Скрипт НЕ пересобирает таблицы
+и НЕ трогает чужие колонки: он находит строку агента (по уникальному коду с
+префиксом проекта — `ibs-may`, `iterum-jan`, `studio-nov`; `--agent` пишется
+этим кодом, старые короткие коды и алиасы `dec/sysadm/lazurit` ещё понимаются,
+но ищут только в СВОЕЙ секции профиля) и меняет только свои ячейки:
 
     Номер задачи  ·  Что сделал (агент)  ·  Что делает (агент)
 
@@ -12,18 +16,19 @@
 
 Примеры:
   # взял задачу в работу
-  python3 09-Служебное/Скрипты/memo.py --agent may --task 5.65 \\
+  python3 <SCRIPTS_DIR>/memo.py --agent ibs-may --task 5.65 \\
     --doing "правлю twig/twig, composer.lock" --will "прогон make ci"
 
   # закончил: краткий отчёт в «Сделал», «Делает» очищается
-  python3 09-Служебное/Скрипты/memo.py --agent may \\
+  python3 <SCRIPTS_DIR>/memo.py --agent ibs-may \\
     --done "twig 3.31.1, audit 0, make ci 23/23"
 
   # ничего не писать — только показать строку и распознанные колонки
-  python3 09-Служебное/Скрипты/memo.py --agent may --check
+  python3 <SCRIPTS_DIR>/memo.py --agent ibs-may --check
 
 Флаги:
-  --file PATH   другая памятка (по умолчанию 09-Служебное/Памятки.md)
+  --file PATH   другая памятка (по умолчанию MEMO_FILE профиля)
+  --section S   писать только в секцию S (ibs|iterum|studio; по умолчанию MEMO_SECTION профиля)
   --dry-run     показать результат, файл не менять
 Коммит не делает.
 """
@@ -144,14 +149,52 @@ def columns(header_parts):
     return idx
 
 
-def find_header(lines):
+# Секции мульти-Памятки: заголовок ## -> ключ секции профиля (MEMO_SECTION).
+# Таблица принадлежит ближайшему заголовку СВОЕЙ секции сверху; чужие секции
+# скрипт не трогает (даже если код/имя там совпали).
+SECTION_KEYS = (
+    ('## Студия', 'studio'),
+    ('## IBS', 'ibs'),
+    ('## Iterum', 'iterum'),
+)
+
+
+def section_of(line):
+    s = line.strip()
+    for head, key in SECTION_KEYS:
+        if s.startswith(head):
+            return key
+    return None
+
+
+def find_headers(lines, want_section=None):
+    """Все таблицы памятки: [(head_n, header_parts, idx, section)].
+
+    Секция таблицы — ближайший заголовок `## IBS/Iterum/Студия` сверху
+    (None — таблица до первой секции, легаси).
+    """
+    out, cur = [], None
     for n, line in enumerate(lines):
+        sec = section_of(line)
+        if sec is not None:
+            cur = sec
+            continue
+        if want_section and cur != want_section:
+            continue
         if not line.strip().startswith('|'):
             continue
         parts = split_parts(line)
         idx = columns(parts)
         if 'name' in idx and 'task' in idx:
-            return n, parts, idx
+            out.append((n, parts, idx, cur))
+    return out
+
+
+def find_header(lines):
+    """Первая таблица (легаси: launch.py собирает все через find_headers)."""
+    heads = find_headers(lines)
+    if heads:
+        return heads[0][0], heads[0][1], heads[0][2]
     return None, None, None
 
 
@@ -182,17 +225,28 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
-def find_row(lines, head_n, idx, want, names):
+def _table_rows(lines, head_n):
+    """Строки одной таблицы: от заголовка до пустой строки / следующего ##."""
     rows = []
     for n in range(head_n + 1, len(lines)):
         line = lines[n]
+        if not line.strip() or section_of(line) is not None:
+            break
         if not line.strip().startswith('|'):
             continue
         parts = split_parts(line)
         if is_sep(parts):
             continue
         rows.append((n, parts))
-    alias = {'lazurit': 'asst', 'sysadm': 'dus', 'dec': 'des'}
+    return rows
+
+
+def find_row(lines, head_n, idx, want, names):
+    # Легаси-алиасы + уникальные коды с префиксом (полные имена приоритетнее коротких)
+    rows = _table_rows(lines, head_n)
+    alias = {'lazurit': 'studio-asst', 'sysadm': 'studio-dus', 'dec': 'studio-des',
+             'asst': 'studio-asst', 'dus': 'studio-dus', 'des': 'studio-des',
+             'nov': 'studio-nov', 'aug': 'studio-aug', 'sep': 'studio-sep'}
     want_c = alias.get(want, want)
     i = idx.get('code')
     if i is not None:
@@ -221,12 +275,13 @@ def find_row(lines, head_n, idx, want, names):
 
 def add_code(a):
     lines = read(a.file).split('\n')
-    head_n, head_parts, idx = find_header(lines)
-    if head_n is None:
-        raise SystemExit('не нашёл таблицу в %s' % a.file)
-    if 'code' in idx:
-        print('Колонка «Код» уже есть (столбец %d) — ничего не меняю.' % idx['code'])
+    heads = find_headers(lines, a.section)
+    if not heads:
+        raise SystemExit('не нашёл таблицу в %s (секция %s)' % (a.file, a.section or 'любая'))
+    if all('code' in idx for _n, _p, idx, _s in heads):
+        print('Колонка «Код» уже есть — ничего не меняю.')
         return 0
+    head_n, head_parts, idx = heads[0][0], heads[0][1], heads[0][2]
     overrides = {}
     for item in (a.codes or '').split(','):
         if '=' in item:
@@ -276,7 +331,7 @@ def add_code(a):
 
 def main():
     ap = argparse.ArgumentParser(description='Колонки агента в памятке руководителя')
-    ap.add_argument('--agent', help='код агента (may, apr, jan, …)')
+    ap.add_argument('--agent', help='уникальный код агента с префиксом проекта (ibs-may, iterum-jan, studio-nov)')
     ap.add_argument('--name', help='имя агента в таблице (если код другой)')
     ap.add_argument('--task', help='номер задачи, над которой работаешь')
     ap.add_argument('--doing', help='что делаешь сейчас (одна строка)')
@@ -286,7 +341,8 @@ def main():
     ap.add_argument('--check', action='store_true', help='только показать строку')
     ap.add_argument('--dry-run', action='store_true', help='показать результат, не писать')
     ap.add_argument('--add-code', action='store_true', help='разово добавить колонку «Код»')
-    ap.add_argument('--codes', help='для --add-code: «Янус=asst,Дуся=dus»')
+    ap.add_argument('--codes', help='для --add-code: «Янус=studio-asst,Дуся=studio-dus»')
+    ap.add_argument('--section', default=(P.memo_section or None), help='секция Памятки: ibs|iterum|studio (по умолчанию MEMO_SECTION профиля)')
     a = ap.parse_args(ARGV)
 
     # Два агента могут писать одновременно: read-modify-write под общим lock.
@@ -308,9 +364,11 @@ def _run(a):
         raise SystemExit('нужен --agent')
 
     lines = read(a.file).split('\n')
-    head_n, head_parts, idx = find_header(lines)
-    if head_n is None:
-        raise SystemExit('не нашёл таблицу с колонками «Имя» и «Номер задачи» в %s' % a.file)
+    heads = find_headers(lines, a.section)
+    if not heads:
+        raise SystemExit('не нашёл таблицу с колонками «Имя» и «Номер задачи» в %s '
+                         '(секция %s; проверь ## IBS / ## Iterum / ## Студия и Янус)'
+                         % (a.file, a.section or 'любая'))
 
     want = a.agent.lower()
     names = set()
@@ -320,24 +378,28 @@ def _run(a):
     if agent and agent.get('short'):
         names.add(norm(agent['short']))
 
-    row_n, parts = find_row(lines, head_n, idx, want, names)
+    # Ищем по всем таблицам СВОЕЙ секции (чужие секции — другой проект).
+    row_n = parts = head_n = head_parts = idx = None
+    for h_n, h_parts, h_idx, _sec in heads:
+        r_n, r_parts = find_row(lines, h_n, h_idx, want, names)
+        if r_n is not None:
+            row_n, parts, head_n, head_parts, idx = r_n, r_parts, h_n, h_parts, h_idx
+            break
     if row_n is None:
-        rows, i = [], idx.get('name')
-        for n in range(head_n + 1, len(lines)):
-            line = lines[n]
-            if not line.strip().startswith('|'):
-                continue
-            p = split_parts(line)
-            if is_sep(p) or i is None or i >= len(p):
-                continue
-            if cell_value(p[i]):
-                rows.append(cell_value(p[i]))
-        raise SystemExit('в памятке нет строки агента %s. Строки:\n  %s\n'
-                         'Можно указать --name «Имя» или код из скобок.' % (
-                             a.agent, '\n  '.join(rows[:25])))
+        rows = []
+        for h_n, _hp, h_idx, _sec in heads:
+            i = h_idx.get('name')
+            for n, p in _table_rows(lines, h_n):
+                if i is not None and i < len(p) and cell_value(p[i]):
+                    rows.append(cell_value(p[i]))
+        raise SystemExit('в памятке нет строки агента %s (секция %s). Строки:\n  %s\n'
+                         'Проверь уникальный код с префиксом проекта (--agent ibs-may / '
+                         'iterum-jan / studio-nov) или --name «Имя».' % (
+                             a.agent, a.section or 'любая', '\n  '.join(rows[:25])))
 
     if a.check:
         print('Файл:   %s' % a.file)
+        print('Секция: %s' % (a.section or 'любая'))
         print('Строка: %d' % (row_n + 1))
         for key in ('task', 'done', 'doing', 'will'):
             i = idx.get(key)

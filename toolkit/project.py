@@ -216,13 +216,14 @@ class Project(object):
             if len(parts) < 3:
                 continue
             d, code, lane = parts[0], parts[1], parts[2]
-            title = self.data.get('AGENT_TITLE_' + code.upper(), '')
+            ckey = code.upper().replace('-', '_')  # код ibs-jan -> ключ AGENT_TITLE_IBS_JAN
+            title = self.data.get('AGENT_TITLE_' + ckey, '')
             m = title[title.find('(') + 1:title.rfind(')')] if '(' in title else ''
-            stem = self.data.get('AGENT_STEM_' + code.upper(), '') or code
+            stem = self.data.get('AGENT_STEM_' + ckey, '') or code
             out.append({
                 'dir': d, 'code': code, 'lane': lane, 'title': title,
-                'short': self.data.get('AGENT_SHORT_' + code.upper(), '') or code,
-                'does': self.data.get('AGENT_DOES_' + code.upper(), ''),
+                'short': self.data.get('AGENT_SHORT_' + ckey, '') or code,
+                'does': self.data.get('AGENT_DOES_' + ckey, ''),
                 'stem': stem, 'role': m,
                 'ports': {k: self.data.get('PORT_%s_%s' % (stem.upper(), k), '')
                           for k in ('APP', 'DB', 'WEB')},
@@ -298,6 +299,16 @@ class Project(object):
         if docs_dir:
             return os.path.join(self.root, docs_dir)
         return os.path.join(self.root, self.repos.get('PM_DIR', ''), 'docs')
+
+    @property
+    def memo_section(self):
+        """Секция Памятки руководителя: ibs | iterum | studio (ключ MEMO_SECTION профиля)."""
+        return (self.data.get('MEMO_SECTION') or '').strip()
+
+    @property
+    def scripts_dir(self):
+        """Каталог скриптов профиля относительно корня docs (SCRIPTS_DIR; дефолт — оба варианта)."""
+        return (self.data.get('SCRIPTS_DIR') or '').strip()
 
     def lane_caps(self):
         return {k: (v['cap'] or 0) for k, v in self.lanes.items()}
