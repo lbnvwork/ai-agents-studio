@@ -18,10 +18,30 @@ updated: 2026-12-21
 - Sail-прокси (если нужен маршрут sail из CLI): `openrouter-sail-proxy.service` (127.0.0.1:4000; проверка: `curl http://127.0.0.1:4000/v1/models` → `deepseek-sail`).
 - Node из nvm в PATH: `~/.nvm/versions/node/v22.21.0/bin`.
 - Провайдеры настроены в `~/.cline/data/settings/providers.json` / `models.json`.
+- Автозапуск (основной путь, см. шаг 0): юниты `cline-hub.service` и `cline-kanban.service` в `~/.config/systemd/user/`, `linger` включён (`loginctl show-user max -p Linger` → `Linger=yes`) — user-сервисы стартуют при загрузке системы, до логина.
 
 ## Шаги
 
-### 1. Переменные окружения (один блок перед запуском)
+### 0. Автозапуск через systemd --user (основной путь)
+
+После перезагрузки панель уже поднята — команды вводить не надо, открывай `http://127.0.0.1:3484/pm-jan` (доски: `/pm-jan`, `/ibs-pm-jan`, `/asst`).
+
+Юниты уже созданы и включены:
+
+```bash
+systemctl --user is-enabled cline-hub.service cline-kanban.service   # enabled / enabled
+systemctl --user status cline-hub.service cline-kanban.service --no-pager
+```
+
+- `cline-hub.service` — `Type=oneshot`, `RemainAfterExit=yes`: `cline hub start` сам демонизируется и выходит с кодом 0 (проверено 21.12.26), демон усыновляется systemd --user. Старт с `--no-connectors --login-shell-path`.
+- `cline-kanban.service` — `Type=simple`, прямой вызов node: `node …/kanban/dist/cli.js --no-open --port 3484` (порт фиксирован, дефолт Kanban 0.1.70). `Restart=always`, `RestartSec=3`.
+- Оба юнита: `After=/Wants= network-online.target xray-client.service` (+ kanban ждёт hub), proxy-env из шага 1 вшит в юниты; ключей в юнитах нет (провайдеры — из `~/.cline/data/settings/`). Логи: `/tmp/cline_hub.log`, `/tmp/cline_kanban.log`.
+- Если Kanban обновился (`kanban --update`) — поправь версию в пути ExecStart юнита и `systemctl --user daemon-reload && systemctl --user restart cline-kanban.service`.
+- Откат к ручному запуску: `systemctl --user disable --now cline-hub.service cline-kanban.service`, дальше — шаги 1–3 ниже.
+
+Переменные окружения (шаг 1) нужны только для ручного запуска из терминала — у юнитов они уже вшиты.
+
+### 1. Переменные окружения (один блок перед ручным запуском)
 
 ```bash
 export PATH="$HOME/.nvm/versions/node/v22.21.0/bin:$PATH"
@@ -93,6 +113,7 @@ cd /home/max/work/lazurit/studio/settings
 
 ## Чек-лист
 
+- [ ] Автозапуск: `systemctl --user is-enabled cline-hub.service cline-kanban.service` → `enabled/enabled`, `loginctl show-user max -p Linger` → `Linger=yes`
 - [ ] `ss -tlnp` показывает 1080 (xray), 25463 (hub), 3484 (kanban)
 - [ ] У обоих процессов в env есть `NODE_OPTIONS=--use-env-proxy` и `*_proxy` на 127.0.0.1:1080
 - [ ] `curl http://127.0.0.1:3484/<доска>` — 200; WS-снимок отдаёт нужный `currentProjectId`
