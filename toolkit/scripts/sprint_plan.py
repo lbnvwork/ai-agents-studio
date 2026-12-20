@@ -20,8 +20,9 @@ import project as proj  # noqa: E402 — общий модуль toolkit
 P, ARGV = proj.split_argv(sys.argv[1:], os.path.dirname(os.path.abspath(__file__)))
 
 DOCS = proj.docs_root(__file__)
-TASKS = os.path.join(DOCS, '03-Задачи/Спринты')
-PLANS = os.path.join(DOCS, '03-Задачи/Планы спринтов')
+TASKS_ROOT = proj.section_dir(DOCS, 'Задачи')
+TASKS = os.path.join(TASKS_ROOT, 'Спринты')
+PLANS = os.path.join(TASKS_ROOT, 'Планы спринтов')
 PLAN_DOC = os.path.join(PLANS, 'Детальный план спринтов.md')
 
 # Дорожки, ёмкости, подписи — из профиля проекта (toolkit/project.py).
@@ -43,7 +44,7 @@ FIELDS = ('code', 'title', 'type', 'status', 'sprint', 'priority', 'size', 'est'
 CUR = P.cur_sprint           # текущий спринт (ключ CUR_SPRINT в профиле)
 HOURS = P.hours_per_day      # часов в чел-дне
 FUNC_PAGE = os.path.join(PLANS, 'Покрытие ТЗ (FUNC).md')
-DASHBOARD = os.path.join(DOCS, '09-Служебное/Дашборд руководителя.md')
+DASHBOARD = os.path.join(proj.section_dir(DOCS, 'Служебное'), 'Дашборд руководителя.md')
 ARCH_PERIOD = P.archive_periods
 
 

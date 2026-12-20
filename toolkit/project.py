@@ -72,8 +72,29 @@ def _find_config(start_dir):
 
 
 def docs_root(script_file):
-    """Корень docs по расположению скрипта: <docs>/09-Служебное/Скрипты/x.py."""
+    """Корень docs по расположению скрипта: <docs>/<Служебное>/Скрипты/x.py."""
     return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(script_file)), '..', '..'))
+
+
+def section_dir(docs, name):
+    """Каталог раздела docs по имени без числового префикса.
+
+    Разделы живут то с номером (`03-Задачи`, IBS), то без (`Задачи`, Iterum);
+    скрипты обращаются к разделу по суффиксу и не зависят от префикса.
+    Если подходящего каталога нет — возвращаем путь без префикса (скрипт честно упадёт).
+    """
+    plain = os.path.join(docs, name)
+    if os.path.isdir(plain):
+        return plain
+    try:
+        entries = sorted(os.listdir(docs))
+    except OSError:
+        return plain
+    for entry in entries:
+        base = re.sub(r'^\d+-', '', entry)
+        if base == name and os.path.isdir(os.path.join(docs, entry)):
+            return os.path.join(docs, entry)
+    return plain
 
 
 def add_args(parser):

@@ -16,6 +16,11 @@
 | `scripts/comments_feed.py` | лента/дайджест событий по задачам |
 | `scripts/plan_import.py` | разовый импорт: markdown-таблицы плана → JSON данных (когда план вели таблицами) |
 | `scripts/plan_apply.py` | разовый импорт: JSON → поля `est`/`order`/`goal` в статьях + заготовки по шаблону `profiles/<проект>/templates/task_stub.md` |
+| `run-agent.sh` | запуск агента из Cline CLI: `--route=ember|deepseek|sail`, Xray-прокси 127.0.0.1:1080 обязателен для OpenRouter |
+| `cost_report.py` | стоимость/токены CLI-сессий по базе `~/.cline/data/db/sessions.db` |
+| `Агенты из командной строки — Cline CLI и панель Kanban.md` | общая инструкция студии: hub/Kanban, маршруты, прокси, грабли панели (`openai-compatible` в панели недоступен) |
+
+Промты запуска агентов — в `docs/prompts/` (ядро), а не в документации проектов.
 
 ## Как ищется профиль
 

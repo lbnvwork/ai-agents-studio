@@ -29,7 +29,7 @@ import project as proj  # noqa: E402 — общий модуль toolkit
 P, ARGV = proj.split_argv(sys.argv[1:], os.path.dirname(os.path.abspath(__file__)))
 
 DOCS = P.docs
-PLAN = os.path.join(DOCS, '03-Задачи/Планы спринтов/Детальный план спринтов.md')
+PLAN = os.path.join(proj.section_dir(DOCS, 'Задачи'), 'Планы спринтов/Детальный план спринтов.md')
 
 TYPE_MAP = {'ref': 'refactor', 'refactor': 'refactor', 'feature': 'feature', 'fix': 'fix',
             'doc': 'doc', 'infra': 'infra', 'test': 'test', 'planning': 'planning',

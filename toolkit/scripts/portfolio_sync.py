@@ -24,7 +24,7 @@ import project as proj  # noqa: E402 — общий модуль toolkit
 
 P, ARGV = proj.split_argv(sys.argv[1:], os.path.dirname(os.path.abspath(__file__)))
 DOCS = proj.docs_root(__file__)
-PORTFOLIO = os.path.join(DOCS, '01-Портфель')
+PORTFOLIO = proj.section_dir(DOCS, 'Портфель')
 REGISTRY = os.path.join(PORTFOLIO, 'Реестр проектов.md')
 DASHBOARD = os.path.join(PORTFOLIO, 'Дашборд студии.md')
 
@@ -94,7 +94,7 @@ def profile_env(entry):
 
 
 def sprint_tasks(docs, sprint):
-    base = os.path.join(docs, '03-Задачи/Спринты/Спринт-%02d' % sprint)
+    base = os.path.join(proj.section_dir(docs, 'Задачи'), 'Спринты/Спринт-%02d' % sprint)
     out = []
     for path in sorted(glob.glob(os.path.join(base, '*.md'))):
         fm, _ = frontmatter(path)
@@ -105,12 +105,12 @@ def sprint_tasks(docs, sprint):
 
 
 def sprint_head(docs, sprint):
-    path = os.path.join(docs, '03-Задачи/Планы спринтов/Спринт-%02d.md' % sprint)
+    path = os.path.join(proj.section_dir(docs, 'Задачи'), 'Планы спринтов/Спринт-%02d.md' % sprint)
     return frontmatter(path)[0] if os.path.isfile(path) else {}
 
 
 def risks_count(docs):
-    path = os.path.join(docs, '09-Служебное/Решения и риски.md')
+    path = os.path.join(proj.section_dir(docs, 'Служебное'), 'Решения и риски.md')
     if not os.path.isfile(path):
         return 0, 0
     text = io.open(path, encoding='utf-8').read()
@@ -121,7 +121,7 @@ def risks_count(docs):
 
 
 def kanban_counts(docs):
-    path = os.path.join(docs, '03-Задачи/Канбан.md')
+    path = os.path.join(proj.section_dir(docs, 'Задачи'), 'Канбан.md')
     if not os.path.isfile(path):
         return {}
     col, out = None, {}

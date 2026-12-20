@@ -32,7 +32,7 @@ import project as proj  # noqa: E402 — общий модуль toolkit
 P, ARGV = proj.split_argv(sys.argv[1:], os.path.dirname(os.path.abspath(__file__)))
 
 DOCS = P.docs
-TASKS = os.path.join(DOCS, '03-Задачи/Спринты')
+TASKS = os.path.join(proj.section_dir(DOCS, 'Задачи'), 'Спринты')
 PLAN_JSON = '/tmp/plan.json'   # вход: данные из plan_import.py
 TODAY = datetime.date.today().isoformat()
 STATUS = 'spec'
