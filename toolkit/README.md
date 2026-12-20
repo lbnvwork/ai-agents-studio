@@ -19,6 +19,8 @@
 | `run-agent.sh` | запуск агента из Cline CLI: `--route=ember|deepseek|sail`, Xray-прокси 127.0.0.1:1080 обязателен для OpenRouter |
 | `cost_report.py` | стоимость/токены CLI-сессий по базе `~/.cline/data/db/sessions.db` |
 | `Агенты из командной строки — Cline CLI и панель Kanban.md` | общая инструкция студии: hub/Kanban, маршруты, прокси, грабли панели (`openai-compatible` в панели недоступен) |
+| `Cline Kanban — настройка доски для агента.md` | регистрация воркспейса в Kanban: служебный локальный git, `.gitignore` для зеркалирования в worktree, проверка WS-снимком |
+| `Запуск Cline Kanban через прокси для OpenRouter.md` | запуск hub+kanban с `--use-env-proxy` и Xray-прокси, чтобы открывался нативный openrouter в панели |
 
 ## Как ищется профиль
 
