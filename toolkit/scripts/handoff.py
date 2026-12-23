@@ -32,7 +32,7 @@ import project as proj  # noqa: E402
 
 P, ARGV = proj.split_argv(sys.argv[1:], os.path.dirname(os.path.abspath(__file__)))
 LOCAL_DOCS = proj.docs_root(__file__)
-CANON = P.docs if P.docs and os.path.isdir(P.docs) else LOCAL_DOCS
+CANON = LOCAL_DOCS if LOCAL_DOCS and os.path.isdir(LOCAL_DOCS) else (P.docs if P.docs and os.path.isdir(P.docs) else LOCAL_DOCS)
 TOOLS = os.path.join(proj.section_dir(CANON, 'Служебное'), 'Скрипты')
 TASKS_DIR = os.path.join(proj.section_dir(CANON, 'Задачи'), 'Спринты')
 
