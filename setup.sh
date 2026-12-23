@@ -17,6 +17,11 @@
 #   ./setup.sh --project <project> --root /path/to/projects  # другой корень клонов
 #   ./setup.sh --project <project> --dry-run       # показать, что будет сделано
 #   ./setup.sh --project <project> --check         # проверить дрейф копий (ничего не пишет)
+#
+# Kanban-контракт скиллов (инцидент 23.12): каталог скилла обязан быть РЕАЛЬНЫМ —
+# watcher Kanban сканирует только isDirectory()=true, каталог-симлинк для него невидим;
+# а frontmatter обязан быть валидным YAML — description с «: » вне кавычек роняет
+# парсер, и скилл молча пропускается. --check проверяет оба пункта.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
@@ -267,6 +272,25 @@ ensure_link() {  # ensure_link <цель> <путь>
   fi
 }
 
+# Каталог скилла — РЕАЛЬНЫЙ каталог, внутри симлинк на SKILL.md ядра.
+# Kanban-сканер не следует за каталогами-симлинками (isDirectory()=false) —
+# скилл просто не появляется в available skills. Файл при этом остаётся единственным
+# источником в ядре: симлинк читается сквозь каталог при открытии SKILL.md.
+ensure_skill_link() {  # ensure_skill_link <каталог-цель> <путь>
+  local target="$1" path="$2"
+  if [ "$CHECK" = 1 ]; then
+    if [ -L "$path" ] || [ ! -f "$path/SKILL.md" ] || [ "$(readlink "$path/SKILL.md" 2>/dev/null)" != "$target/SKILL.md" ]; then
+      echo "  ДРЕЙФ (скилл не по Kanban-контракту: нужен реальный каталог + симлинк SKILL.md): $path"
+      DRIFT=$((DRIFT+1))
+    fi
+  elif [ "$DRY" = 1 ]; then
+    echo "  mkdir -p '$path' && ln -sfn '$target/SKILL.md' '$path/SKILL.md'"
+  else
+    mkdir -p "$path"
+    ln -sfn "$target/SKILL.md" "$path/SKILL.md"
+  fi
+}
+
 ensure_lines() {  # ensure_lines <файл> <строка> … — добавляет отсутствующие строки
   local file="$1"; shift
   local line added=0 norm
@@ -290,7 +314,7 @@ for s in "${STALE_GLOBAL[@]}"; do
 done
 for s in "${GLOBAL_SKILLS[@]}"; do
   if [ "$CHECK" = 0 ] && [ "$DRY" = 0 ]; then rm -rf "$HOME/.cline/skills/$s"; fi
-  ensure_link "$ROOT/skills/$s" "$HOME/.cline/skills/$s"
+  ensure_skill_link "$ROOT/skills/$s" "$HOME/.cline/skills/$s"
 done
 
 echo "== Агенты (по профилю: каталог:код:дорожка) =="
@@ -304,7 +328,7 @@ for pair in $AGENTS; do
   if [ "$CHECK" = 0 ]; then mkdir -p "$d/.cline" "$d/.clinerules"; fi
   if [ "$CHECK" = 0 ] && [ "$DRY" = 0 ]; then rm -rf "$d/.cline/skills"; fi
   if [ "$CHECK" = 0 ]; then mkdir -p "$d/.cline/skills"; fi
-  for s in "${GLOBAL_SKILLS[@]}"; do ensure_link "$ROOT/skills/$s" "$d/.cline/skills/$s"; done
+  for s in "${GLOBAL_SKILLS[@]}"; do ensure_skill_link "$ROOT/skills/$s" "$d/.cline/skills/$s"; done
   for s in $(agent_skills "$code" "$lane"); do
     src="$(pick_skill "$s" "$code" "$lane")" || { echo "  ПРОПУСК скилла $s (нет файла)"; continue; }
     ensure_file "$(render "$src" "$dir" "$code" "$lane")" "$d/.cline/skills/$s/SKILL.md"
@@ -386,6 +410,38 @@ done
 fi
 
 if [ "$CHECK" = 1 ]; then
+  # --- Kanban-контракт скиллов: валидный YAML frontmatter у всех источников ---
+  # (шаблоны профиля {{...}} в frontmatter недопустимы — там только name/description)
+  GUARD_OUT="$(python3 - "$ROOT" "$PROFILE_DIR" <<'PYGUARD'
+import pathlib, re, sys
+try:
+    import yaml
+except ImportError:
+    print("ВНИМАНИЕ: нет PyYAML — гард YAML пропущен (нужен python3-yaml)")
+    sys.exit(0)
+root, profile_dir = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+files = sorted(root.glob("skills/*/SKILL.md")) + sorted(profile_dir.glob("skills/*.md"))
+bad = 0
+for f in files:
+    text = f.read_text(encoding="utf-8", errors="ignore")
+    m = re.match(r"^---\r?\n(.*?)\r?\n---", text, re.S)
+    if not m:
+        print(f"  YAML-БАД (нет frontmatter): {f}"); bad += 1; continue
+    try:
+        data = yaml.safe_load(m.group(1)) or {}
+    except Exception as e:
+        print(f"  YAML-БАД: {f}: {str(e).splitlines()[0] if str(e) else e}"); bad += 1; continue
+    if not isinstance(data.get("name"), str) or not data["name"].strip():
+        print(f"  YAML-БАД (нет поля name): {f}"); bad += 1
+print(f"GUARD_BAD={bad} GUARD_TOTAL={len(files)}")
+PYGUARD
+)" || GUARD_OUT=""
+  GUARD_BAD="$(printf '%s\n' "$GUARD_OUT" | awk -F= '/^GUARD_BAD=/{v=$2} END{print v+0}')"
+  printf '%s\n' "$GUARD_OUT" | grep -v '^GUARD_' || true
+  if [ "$GUARD_BAD" != "0" ]; then
+    echo "  ДРЕЙФ (YAML frontmatter): битых скиллов $GUARD_BAD — почини description (кавычки), см. выше"
+    DRIFT=$((DRIFT + GUARD_BAD))
+  fi
   if [ "$DRIFT" = 0 ]; then echo "Дрейфа нет."; else echo "Дрейф: $DRIFT файл(ов)/ссылок. Обнови: ./setup.sh --project $PROJECT"; exit 1; fi
 fi
 echo "Готово."
