@@ -328,7 +328,16 @@ for pair in $AGENTS; do
   if [ "$CHECK" = 0 ]; then mkdir -p "$d/.cline" "$d/.clinerules"; fi
   if [ "$CHECK" = 0 ] && [ "$DRY" = 0 ]; then rm -rf "$d/.cline/skills"; fi
   if [ "$CHECK" = 0 ]; then mkdir -p "$d/.cline/skills"; fi
-  for s in "${GLOBAL_SKILLS[@]}"; do ensure_skill_link "$ROOT/skills/$s" "$d/.cline/skills/$s"; done
+  for s in "${GLOBAL_SKILLS[@]}"; do
+    # Глобальные с плейсхолдерами {{...}} (напр. git-workflow: {{AGENT_CODE}})
+    # обязаны быть рендер-копиями под агента — ссылка отдала бы сырой шаблон.
+    # Без плейсхолдеров — ссылка на ядро (live-update, один источник).
+    if grep -q '{{' "$ROOT/skills/$s/SKILL.md" 2>/dev/null; then
+      ensure_file "$(render "$ROOT/skills/$s/SKILL.md" "$dir" "$code" "$lane")" "$d/.cline/skills/$s/SKILL.md"
+    else
+      ensure_skill_link "$ROOT/skills/$s" "$d/.cline/skills/$s"
+    fi
+  done
   for s in $(agent_skills "$code" "$lane"); do
     src="$(pick_skill "$s" "$code" "$lane")" || { echo "  ПРОПУСК скилла $s (нет файла)"; continue; }
     ensure_file "$(render "$src" "$dir" "$code" "$lane")" "$d/.cline/skills/$s/SKILL.md"

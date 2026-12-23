@@ -5,7 +5,8 @@ profiles/*/project.local.env
 # Переопределения контента (profiles/<project>/roles/, profiles/<project>/skills/) — текстовые:
 # держим локально (в публичном ядре им не место) — до выноса в проектный слой (--layer).
 profiles/*/roles/
-profiles/*/skills/
+# Скиллы-оверлеи (profiles/<project>/skills/*.md) — версионируем: без них чистая
+# раскатка из репозитория теряет проектные варианты (инцидент 23.12: find-dead-code/run-tests ibs).
 
 # Служебное Python
 __pycache__/
