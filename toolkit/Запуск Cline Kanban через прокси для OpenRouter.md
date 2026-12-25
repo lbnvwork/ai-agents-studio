@@ -24,7 +24,7 @@ updated: 2026-12-21
 
 ### 0. Автозапуск через systemd --user (основной путь)
 
-После перезагрузки панель уже поднята — команды вводить не надо, открывай `http://127.0.0.1:3484/pm-jan` (доски: `/pm-jan`, `/ibs-pm-jan`, `/asst`).
+После перезагрузки панель уже поднята — команды вводить не надо, открывай `http://127.0.0.1:3484/iterum-pm-jan` (доски: `/pm-jan`, `/ibs-pm-jan`, `/asst`).
 
 Юниты уже созданы и включены:
 
@@ -59,13 +59,13 @@ export CLINE_TRUST_WORKSPACE=1
 Kanban стартует из git-корня воркспейса, чья доска нужна первой (сервер запоминает стартовый cwd и при не-git запуске берёт первую доску из индекса). Для панели со всеми досками достаточно любого зарегистрированного воркспейса, например Iterum-РП:
 
 ```bash
-cd /home/max/work/lazurit/projects/iterum/agents/pm-jan
+cd /home/max/work/lazurit/projects/iterum/agents/iterum-pm-jan
 ```
 
 ### 3. Hub и панель
 
 ```bash
-cline hub start --cwd /home/max/work/lazurit/projects/iterum/agents/pm-jan   # терминал 1 (фон)
+cline hub start --cwd /home/max/work/lazurit/projects/iterum/agents/iterum-pm-jan   # терминал 1 (фон)
 kanban --no-open --port auto                                                  # терминал 2
 ```
 

@@ -12,7 +12,7 @@ updated: 2026-12-20
 
 | Что | Где |
 |---|---|
-| Панель (Kanban) | `http://127.0.0.1:3484/pm-jan` (порт может отличаться — смотри лог запуска) |
+| Панель (Kanban) | `http://127.0.0.1:3484/iterum-pm-jan` (порт может отличаться — смотри лог запуска) |
 | Hub (демон) | `ws://127.0.0.1:25463/hub` |
 | Агенты Iterum | `projects/iterum/agents/<имя>` (pm-jan, lead-apr, dev-may, dev-jun, …) |
 | Доки | `projects/iterum/iterum-docs` (симлинк `docs` в каждом клоне) |
@@ -38,9 +38,9 @@ export CLINE_TRUST_WORKSPACE=1
 export http_proxy=http://127.0.0.1:1080 https_proxy=http://127.0.0.1:1080
 export HTTP_PROXY=http://127.0.0.1:1080 HTTPS_PROXY=http://127.0.0.1:1080
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
-cd /home/max/work/lazurit/projects/iterum/agents/pm-jan
+cd /home/max/work/lazurit/projects/iterum/agents/iterum-pm-jan
 
-cline hub start --cwd /home/max/work/lazurit/projects/iterum/agents/pm-jan   # терминал 1 (фон)
+cline hub start --cwd /home/max/work/lazurit/projects/iterum/agents/iterum-pm-jan   # терминал 1 (фон)
 kanban --no-open --port auto                                                  # терминал 2 — панель
 # адрес панели — из лога kanban (http://127.0.0.1:<порт>/pm-jan); открыть в браузере
 ```
@@ -54,7 +54,7 @@ Hub и Kanban не нужно держать постоянно: поднял �
 **Интерактивно (обычная работа, рекомендуется):**
 
 ```bash
-cd /home/max/work/lazurit/projects/iterum/agents/dev-may
+cd /home/max/work/lazurit/projects/iterum/agents/iterum-dev-may
 cline -i        # TUI: виден диалог, можно отвечать на аппрувы, файлы правит с подтверждением
 ```
 
@@ -69,7 +69,7 @@ cline -i        # TUI: виден диалог, можно отвечать на
 bash agents/toolkit/run-agent.sh iterum-jan "Синхронизируйся и детализируй WBS 0.2" --route=sail
 bash agents/toolkit/run-agent.sh iterum-may "Прочитай статью 0.3 и напиши статус" --route=deepseek
 # продолжить существующую сессию:
-cline --cwd /home/max/work/lazurit/projects/iterum/agents/pm-jan --id <session-id> "продолжай"
+cline --cwd /home/max/work/lazurit/projects/iterum/agents/iterum-pm-jan --id <session-id> "продолжай"
 cline history --limit 5     # найти session-id и статус/цену (source: cli|vscode)
 ```
 
@@ -79,22 +79,22 @@ cline history --limit 5     # найти session-id и статус/цену (so
 
 ## 4.1 Панель Kanban глазами (что означают экраны)
 
-Открыв `http://127.0.0.1:3484/pm-jan`, ты видишь:
+Открыв `http://127.0.0.1:3484/iterum-pm-jan`, ты видишь:
 
-- **Projects** — папки, из которых запускали Kanban/hub (cwd). Для Iterum — `pm-jan` (`agents/pm-jan`). `ibs-pm-jan` рядом — остаток первого запуска из старой сессии Януса; игнорируй.
+- **Projects** — папки, из которых запускали Kanban/hub (cwd). Для Iterum — `iterum-pm-jan` (`agents/iterum-pm-jan`). `ibs-pm-jan` рядом — остаток первого запуска из старой сессии Януса; игнорируй.
 - **Backlog / In Progress / Review / Done** — карточки-задачи Kanban, **не** переписки и не статусы статей. Карточка = задание агенту в папке проекта: `C` — создать, `Ctrl+B` — старт из Backlog, `Alt+Shift+Enter` — старт+открыть, переписка и терминал (`Ctrl+J`) — внутри карточки. Две карточки = две параллельные сессии; переключение не прерывает выполнение (ради этого всё и затевалось).
 - **Вкладка Kanban Agent** (рядом с Projects) — отдельный «мета-агент» самой панели, а не чат с агентом проекта: ему пишут «Ask Cline to add, edit, start, or link tasks» / «разбей фичу на связанные подзадачи». Он создаёт/правит/запускает карточки от твоего имени; сами карточки потом выполняются уже агентами проектов. Стартовый промт Яна туда не кладут. Если проекта не выбрано — «Select a project to use the agent».
 - **Open ▾** — открыть папку проекта в редакторе (VS Code/Cursor/Zed/…). Для управления из панели не требуется.
 - **Settings → Agent: Cline** (выбран по умолчанию) — то, что надо; Claude Code/Codex/Droid/Kiro не ставить. Провайдер/модель в панели не трогать: маршруты моделей задаются обёрткой `run-agent.sh --route=…` в терминале и остаются единственной правдой. Git Prompts — шаблоны Commit/PR внутри задач (по желанию), Script shortcuts — свои команды (пока пусто).
 
-Практический цикл: выбрал проект `pm-jan` → `C` → описал задачу (напр. «детализируй WBS 0.2») → карточка в Backlog → `Ctrl+B` → агент работает в `agents/pm-jan` по `.clinerules` Яна → двигай карточку по колонкам. Для другого агента — карточка в его папке (cwd выбирается при создании; сессии Майка уже есть в базе).
+Практический цикл: выбрал проект `iterum-pm-jan` → `C` → описал задачу (напр. «детализируй WBS 0.2») → карточка в Backlog → `Ctrl+B` → агент работает в `agents/iterum-pm-jan` по `.clinerules` Яна → двигай карточку по колонкам. Для другого агента — карточка в его папке (cwd выбирается при создании; сессии Майка уже есть в базе).
 
 ## 5. Ручная проверка (7 шагов)
 
 1. Поднять hub + Kanban (раздел 3), открыть панель — видна ли сессия Януса (VS Code) и CLI-сессии Яна/Майка?
 2. В панели переключить контекст на сессию Яна — не прервалось ли выполнение VS Code-сессии?
-3. `cline history --json --limit 5` — источник `cli`, `cwd=agents/pm-jan`, статус, цена?
-4. Продолжить сессию Яна по `--id` коротким промтом — работает в `agents/pm-jan`, сам не коммитит?
+3. `cline history --json --limit 5` — источник `cli`, `cwd=agents/iterum-pm-jan`, статус, цена?
+4. Продолжить сессию Яна по `--id` коротким промтом — работает в `agents/iterum-pm-jan`, сам не коммитит?
 5. Запустить вторую сессию (Майк) параллельно — обе живут и видны в панели?
 6. Открыть design-gds/analyst-feb через их `.code-workspace` — docs-репозиторий виден в Source Control?
 7. `setup.sh --project iterum --check` — «Дрейфа нет».
