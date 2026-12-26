@@ -42,7 +42,7 @@ cd /home/max/work/lazurit/projects/iterum/agents/iterum-pm-jan
 
 cline hub start --cwd /home/max/work/lazurit/projects/iterum/agents/iterum-pm-jan   # терминал 1 (фон)
 kanban --no-open --port auto                                                  # терминал 2 — панель
-# адрес панели — из лога kanban (http://127.0.0.1:<порт>/pm-jan); открыть в браузере
+# адрес панели — из лога kanban (http://127.0.0.1:<порт>/iterum-pm-jan); открыть в браузере
 ```
 
 Hub и Kanban не нужно держать постоянно: поднял — поработал — `cline hub stop`. Панель (Kanban) при этом покажет сессии из общей базы.
